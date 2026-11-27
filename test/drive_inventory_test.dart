@@ -1,0 +1,32 @@
+import 'package:drivesync/drive/drive_inventory.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  test('scans nested files and reports native Google documents', () async {
+    final client = MockClient((request) async {
+      final query = request.url.queryParameters['q']!;
+      if (query.startsWith("'root'")) {
+        return http.Response('{"files":[{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder"},{"id":"doc","name":"doc","mimeType":"application/vnd.google-apps.document"}]}', 200);
+      }
+      return http.Response('{"files":[{"id":"file","name":"x.txt","mimeType":"text/plain","modifiedTime":"2025-01-01T00:00:00Z","size":"3","sha256Checksum":"abc"}]}', 200);
+    });
+    final result = await DriveInventory(client: client, headers: () async => {}).scan('root');
+    expect(result.files.single.path, 'sub/x.txt');
+    expect(result.files.single.sha256, 'abc');
+    expect(result.unsupported, ['doc']);
+  });
+  test('duplicate names abort the inventory', () async {
+    final client = MockClient((request) async => http.Response('{"files":[{"id":"1","name":"same","mimeType":"application/vnd.google-apps.folder"},{"id":"2","name":"same","mimeType":"application/vnd.google-apps.folder"}]}', 200));
+    await expectLater(DriveInventory(client: client, headers: () async => {}).scan('root'), throwsStateError);
+  });
+  test('partial listing is never returned after failure', () async {
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      return requests == 1 ? http.Response('{"files":[],"nextPageToken":"next"}', 200) : http.Response('', 503);
+    });
+    await expectLater(DriveInventory(client: client, headers: () async => {}).scan('root'), throwsStateError);
+  });
+}
