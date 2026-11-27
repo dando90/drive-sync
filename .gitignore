@@ -1,0 +1,17 @@
+.dart_tool/
+.flutter-plugins*
+.packages
+.pub-cache/
+build/
+coverage/
+.idea/
+*.iml
+android/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+**/google-services.json
+**/GoogleService-Info.plist
+.env
+.env.*

@@ -1,0 +1,9 @@
+.git
+.dart_tool
+build
+.idea
+.env*
+**/*.jks
+**/*.keystore
+**/google-services.json
+**/GoogleService-Info.plist

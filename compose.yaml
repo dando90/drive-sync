@@ -1,0 +1,23 @@
+services:
+  flutter:
+    build: .
+    volumes:
+      - .:/app
+      - pub_cache:/root/.pub-cache
+    working_dir: /app
+    command: sh -c "flutter pub get && flutter analyze && flutter test"
+  android:
+    build: .
+    volumes:
+      - .:/app
+      - pub_cache:/root/.pub-cache
+      - gradle_cache:/root/.gradle
+      - android_sdk:/opt/android-sdk-linux
+      - android_debug:/root/.android
+    working_dir: /app
+    command: sh -c "flutter pub get && flutter build apk --debug"
+volumes:
+  pub_cache:
+  gradle_cache:
+  android_sdk:
+  android_debug:

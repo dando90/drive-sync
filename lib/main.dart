@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'config/settings_repository.dart';
+import 'config/sync_settings.dart';
+import 'drive/drive_browser_page.dart';
+import 'drive/drive_folder_browser.dart';
+import 'platform/local_folder_picker.dart';
+import 'sync/sync_planner.dart';
+
+void main() => runApp(const DriveSyncApp());
+
+class DriveSyncApp extends StatelessWidget {
+  const DriveSyncApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'DriveSync',
+        theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
+        home: const SettingsPage(),
+      );
+}
+
+String networkLabel(NetworkPolicy policy) => switch (policy) {
+      NetworkPolicy.wifiOnly => 'Solo Wi-Fi',
+      NetworkPolicy.mobile => 'Wi-Fi e dati mobili',
+      NetworkPolicy.roaming => 'Anche in roaming',
+    };
+
+String directionLabel(SyncDirection direction) => switch (direction) {
+      SyncDirection.bidirectional => 'Bidirezionale',
+      SyncDirection.localToCloud => 'Dal telefono a Drive',
+      SyncDirection.cloudToLocal => 'Da Drive al telefono',
+    };
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _repository = SettingsRepository();
+  SyncSettings? _settings;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final settings = await _repository.load();
+      if (mounted) setState(() => _settings = settings);
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Errore caricamento configurazione: $error');
+    }
+  }
+
+  Future<void> _save(SyncSettings settings) async {
+    try {
+      await _repository.save(settings);
+      if (mounted) setState(() { _settings = settings; _error = null; });
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Errore salvataggio configurazione: $error');
+    }
+  }
+
+  Future<void> _add() async {
+    final pair = await Navigator.of(context).push<FolderPair>(
+      MaterialPageRoute(builder: (_) => const PairEditor()),
+    );
+    if (!mounted || pair == null || _settings == null) return;
+    if (_settings!.pairs.any((p) => p.localTreeUri == pair.localTreeUri && p.driveFolderId == pair.driveFolderId)) {
+      setState(() => _error = 'Questa coppia è già presente');
+      return;
+    }
+    await _save(SyncSettings(defaultNetwork: _settings!.defaultNetwork, pairs: [..._settings!.pairs, pair]));
+  }
+
+  Future<void> _edit(FolderPair original) async {
+    final updated = await Navigator.of(context).push<FolderPair>(
+      MaterialPageRoute(builder: (_) => PairEditor(initial: original)),
+    );
+    if (!mounted || updated == null || _settings == null) return;
+    if (_settings!.pairs.any((p) => p.id != original.id && p.localTreeUri == updated.localTreeUri && p.driveFolderId == updated.driveFolderId)) {
+      setState(() => _error = 'Questa coppia è già presente');
+      return;
+    }
+    await _save(SyncSettings(defaultNetwork: _settings!.defaultNetwork, pairs: _settings!.pairs.map((p) => p.id == original.id ? updated : p).toList()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = _settings;
+    return Scaffold(
+      appBar: AppBar(title: const Text('DriveSync')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('DriveSync è in sviluppo. La sincronizzazione non è ancora disponibile.'),
+          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (settings != null) ...[
+            DropdownButton<NetworkPolicy>(
+              value: settings.defaultNetwork,
+              items: NetworkPolicy.values.map((v) => DropdownMenuItem(value: v, child: Text(networkLabel(v)))).toList(),
+              onChanged: (value) {
+                if (value != null) _save(SyncSettings(defaultNetwork: value, pairs: settings.pairs));
+              },
+            ),
+            FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Aggiungi coppia')),
+            Expanded(child: ListView.builder(
+              itemCount: settings.pairs.length,
+              itemBuilder: (context, index) {
+                final pair = settings.pairs[index];
+                return ListTile(
+                  title: Text(directionLabel(pair.direction)),
+                  onTap: () => _edit(pair),
+                  subtitle: Text('${pair.localTreeUri}\nDrive: ${pair.driveFolderId}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}'),
+                  isThreeLine: true,
+                  trailing: IconButton(
+                    tooltip: 'Rimuovi coppia',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _save(SyncSettings(defaultNetwork: settings.defaultNetwork, pairs: settings.pairs.where((p) => p.id != pair.id).toList())),
+                  ),
+                );
+              },
+            )),
+          ] else if (_error == null) const CircularProgressIndicator(),
+        ]),
+      ),
+    );
+  }
+}
+
+class PairEditor extends StatefulWidget {
+  const PairEditor({super.key, this.initial});
+  final FolderPair? initial;
+  @override
+  State<PairEditor> createState() => _PairEditorState();
+}
+
+class _PairEditorState extends State<PairEditor> {
+  String? _local;
+  DriveFolder? _drive;
+  SyncDirection _direction = SyncDirection.bidirectional;
+  NetworkPolicy? _network;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      _local = initial.localTreeUri;
+      _drive = DriveFolder(id: initial.driveFolderId, name: initial.driveFolderId);
+      _direction = initial.direction;
+      _network = initial.networkPolicy;
+    }
+  }
+
+  Future<void> _pickLocal() async {
+    try {
+      final local = await LocalFolderPicker().pick();
+      if (mounted && local != null) setState(() => _local = local);
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _error = error.message ?? 'Selezione non riuscita');
+    } on UnsupportedError catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _pickDrive() async {
+    final drive = await Navigator.of(context).push<DriveFolder>(MaterialPageRoute(builder: (_) => const DriveBrowserPage()));
+    if (mounted && drive != null) setState(() => _drive = drive);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.initial == null ? 'Nuova coppia' : 'Modifica coppia')),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Configurazione sperimentale: i file non vengono ancora sincronizzati.'),
+          TextButton(onPressed: _pickLocal, child: const Text('Seleziona cartella locale')),
+          if (_local != null) Text(_local!),
+          TextButton(onPressed: _pickDrive, child: const Text('Seleziona cartella Drive')),
+          if (_drive != null) Text(_drive!.name),
+          DropdownButton<SyncDirection>(
+            value: _direction,
+            items: SyncDirection.values.map((v) => DropdownMenuItem(value: v, child: Text(directionLabel(v)))).toList(),
+            onChanged: (value) { if (value != null) setState(() => _direction = value); },
+          ),
+          DropdownButton<NetworkPolicy?>(
+            value: _network,
+            hint: const Text('Usa impostazione generale'),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('Usa impostazione generale')),
+              ...NetworkPolicy.values.map((v) => DropdownMenuItem(value: v, child: Text(networkLabel(v)))),
+            ],
+            onChanged: (value) => setState(() => _network = value),
+          ),
+          if (_error != null) Text(_error!),
+          FilledButton(
+            onPressed: _local == null || _drive == null ? null : () => Navigator.of(context).pop(FolderPair(
+              id: widget.initial != null && widget.initial!.localTreeUri == _local && widget.initial!.driveFolderId == _drive!.id && widget.initial!.direction == _direction
+                  ? widget.initial!.id
+                  : DateTime.now().microsecondsSinceEpoch.toString(),
+              localTreeUri: _local!, driveFolderId: _drive!.id, direction: _direction, networkPolicy: _network,
+            )),
+            child: const Text('Salva coppia'),
+          ),
+        ]),
+      );
+}

@@ -1,0 +1,63 @@
+package it.drivesync.drivesync
+
+import android.app.Activity
+import android.content.Intent
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    private val channelName = "it.drivesync/folders"
+    private val selectFolder = 1001
+    private var pending: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "pickFolder") {
+                    result.notImplemented()
+                } else if (pending != null) {
+                    result.error("busy", "Selezione già in corso", null)
+                } else {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    try {
+                        pending = result
+                        startActivityForResult(intent, selectFolder)
+                    } catch (e: Exception) {
+                        pending = null
+                        result.error("picker_unavailable", e.message, null)
+                    }
+                }
+            }
+    }
+
+    @Deprecated("Android activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != selectFolder) return
+        val callback = pending ?: return
+        pending = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            callback.success(null)
+            return
+        }
+        val flags = data.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (flags != (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) {
+            callback.error("permission_denied", "Servono accesso in lettura e scrittura", null)
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+            callback.success(uri.toString())
+        } catch (e: SecurityException) {
+            callback.error("permission_denied", e.message, null)
+        }
+    }
+}

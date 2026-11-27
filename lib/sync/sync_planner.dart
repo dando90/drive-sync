@@ -1,0 +1,95 @@
+/// Direction in which changes are allowed to travel.
+enum SyncDirection { bidirectional, localToCloud, cloudToLocal }
+
+enum NetworkPolicy { wifiOnly, mobile, roaming }
+
+enum NetworkKind { offline, wifi, mobile, roaming, unknown }
+
+/// Unknown networks are denied, rather than risking unexpected mobile charges.
+bool networkAllowed(NetworkPolicy policy, NetworkKind network) => switch (network) {
+      NetworkKind.wifi => true,
+      NetworkKind.mobile => policy != NetworkPolicy.wifiOnly,
+      NetworkKind.roaming => policy == NetworkPolicy.roaming,
+      NetworkKind.offline || NetworkKind.unknown => false,
+    };
+
+NetworkPolicy effectivePolicy(NetworkPolicy global, NetworkPolicy? pair) =>
+    pair ?? global;
+
+/// A backend-provided content fingerprint and modification time.
+/// Fingerprints must identify content, not a backend-specific file ID.
+class FileVersion {
+  const FileVersion({required this.fingerprint, required this.modifiedAt});
+  final String fingerprint;
+  final DateTime modifiedAt;
+}
+
+class PreviousVersions {
+  const PreviousVersions({this.local, this.cloud});
+  final FileVersion? local;
+  final FileVersion? cloud;
+}
+
+enum SyncAction { upload, download, deleteLocal, deleteCloud, conflict, none }
+
+/// Produces decisions only. The caller must persist a baseline only after the
+/// corresponding action and subsequent verification have succeeded.
+class SyncPlanner {
+  const SyncPlanner();
+
+  SyncAction decide({
+    required SyncDirection direction,
+    required FileVersion? local,
+    required FileVersion? cloud,
+    PreviousVersions? previous,
+  }) {
+    final localChanged = !_same(local, previous?.local);
+    final cloudChanged = !_same(cloud, previous?.cloud);
+    if (previous == null) {
+      if (local == null && cloud == null) return SyncAction.none;
+      if (direction == SyncDirection.localToCloud) {
+        return local == null || _same(local, cloud) ? SyncAction.none : SyncAction.upload;
+      }
+      if (direction == SyncDirection.cloudToLocal) {
+        return cloud == null || _same(local, cloud) ? SyncAction.none : SyncAction.download;
+      }
+      if (local == null) return SyncAction.download;
+      if (cloud == null) return SyncAction.upload;
+      return _newest(local, cloud);
+    }
+    if (direction == SyncDirection.localToCloud) {
+      if (!localChanged) return SyncAction.none;
+      if (local == null) {
+        if (cloudChanged && cloud != null) return SyncAction.conflict;
+        return cloud == null ? SyncAction.none : SyncAction.deleteCloud;
+      }
+      return _same(local, cloud) ? SyncAction.none : SyncAction.upload;
+    }
+    if (direction == SyncDirection.cloudToLocal) {
+      if (!cloudChanged) return SyncAction.none;
+      if (cloud == null) {
+        if (localChanged && local != null) return SyncAction.conflict;
+        return local == null ? SyncAction.none : SyncAction.deleteLocal;
+      }
+      return _same(local, cloud) ? SyncAction.none : SyncAction.download;
+    }
+    if (!localChanged && !cloudChanged) return SyncAction.none;
+    if (_same(local, cloud)) return SyncAction.none;
+    if (localChanged && cloudChanged) {
+      if (local == null || cloud == null) return SyncAction.conflict;
+      return _newest(local, cloud);
+    }
+    if (localChanged) return local == null ? SyncAction.deleteCloud : SyncAction.upload;
+    return cloud == null ? SyncAction.deleteLocal : SyncAction.download;
+  }
+
+  bool _same(FileVersion? a, FileVersion? b) =>
+      a == null ? b == null : b != null && a.fingerprint == b.fingerprint;
+
+  SyncAction _newest(FileVersion local, FileVersion cloud) {
+    if (_same(local, cloud)) return SyncAction.none;
+    if (local.modifiedAt.isAfter(cloud.modifiedAt)) return SyncAction.upload;
+    if (cloud.modifiedAt.isAfter(local.modifiedAt)) return SyncAction.download;
+    return SyncAction.conflict;
+  }
+}
