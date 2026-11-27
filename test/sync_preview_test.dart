@@ -1,0 +1,105 @@
+import 'package:drivesync/drive/drive_inventory.dart';
+import 'package:drivesync/sync/storage.dart';
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class History implements SyncHistory {
+  final Map<String, PreviousVersions> values = {};
+  bool saved = false;
+  @override
+  Future<Map<String, PreviousVersions>> load(String pairId) async =>
+      Map.of(values);
+  @override
+  Future<void> save(
+    String pairId,
+    Map<String, PreviousVersions> versions,
+  ) async {
+    saved = true;
+  }
+}
+
+void main() {
+  final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test('plans local upload without changing history', () async {
+    final history = History();
+    final preview = SyncPreview(
+      localScan: () async => [StoredFile(path: 'folder/a', version: version)],
+      driveScan: () async =>
+          const DriveInventoryResult(files: [], unsupported: []),
+      checksum: (_, __) async => 'unused',
+      history: history,
+    );
+    final result = await preview.inspect(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    expect(result.items.single.path, 'folder/a');
+    expect(result.items.single.action, SyncAction.upload);
+    expect(history.saved, isFalse);
+  });
+  test(
+    'unsupported native documents never become deletes, including descendants',
+    () async {
+      final history = History()
+        ..values['doc/old'] = PreviousVersions(local: version, cloud: version);
+      final preview = SyncPreview(
+        localScan: () async => [StoredFile(path: 'doc/old', version: version)],
+        driveScan: () async =>
+            const DriveInventoryResult(files: [], unsupported: ['doc']),
+        checksum: (_, __) async => 'unused',
+        history: history,
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(result.items, isEmpty);
+      expect(result.unsupported, ['doc']);
+    },
+  );
+  test('network denied during local scan prevents remote listing', () async {
+    var allowed = true;
+    var called = false;
+    final preview = SyncPreview(
+      localScan: () async {
+        allowed = false;
+        return [];
+      },
+      driveScan: () async {
+        called = true;
+        return const DriveInventoryResult(files: [], unsupported: []);
+      },
+      checksum: (_, __) async => 'unused',
+      history: History(),
+    );
+    await expectLater(
+      preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => allowed,
+      ),
+      throwsStateError,
+    );
+    expect(called, isFalse);
+  });
+  test('invalid local paths abort preview', () async {
+    final preview = SyncPreview(
+      localScan: () async => [StoredFile(path: '../unsafe', version: version)],
+      driveScan: () async =>
+          const DriveInventoryResult(files: [], unsupported: []),
+      checksum: (_, __) async => 'unused',
+      history: History(),
+    );
+    await expectLater(
+      preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      ),
+      throwsFormatException,
+    );
+  });
+}
