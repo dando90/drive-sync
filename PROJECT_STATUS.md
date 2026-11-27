@@ -1,0 +1,37 @@
+# Stato del progetto — 27 novembre 2026
+
+Questo file è un promemoria aggiornabile, non una garanzia che il lavoro sia completo. Controllare sempre `git status`, gli ultimi commit e i test prima di riprendere.
+
+## Obiettivo e decisioni
+
+App Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile porting futuro a iOS, Windows, macOS e forse Linux. Direzione e policy rete configurabili per coppia; fallback globale della rete. Prima sincronizzazione non elimina contenuti preesistenti nella destinazione. Eliminazioni successive seguono la direzione; modifiche concorrenti: data più recente; cancellazione concorrente a modifica: conservare e segnalare. Sync manuale e periodica Android. Documenti Google nativi non supportati nella prima versione.
+
+## Stato effettivo
+
+- Repository locale Git inizializzato su `main`; vedere `git log --oneline`. Nessun push GitHub.
+- Progetto Flutter con scaffold Android/iOS, Dockerfile/Compose, istruzioni OAuth, configurazione coppie e policy, selettore SAF e scansione Android in sola lettura.
+- L'utente ha provato sul telefono l'APK `build/app/outputs/flutter-apk/drivesync-scansione-debug.apk`: la scansione di una cartella scelta ha restituito il numero di file atteso. Non equivale a una verifica completa dei provider o dei trasferimenti.
+- Esiste un'anteprima di sincronizzazione in sola lettura con associazione all'account Google, inventario Drive, rilevamento conflitti file/cartella e documenti non supportati. Non è stata provata con un account Drive reale; richiede OAuth personale. La gestione delle cartelle vuote è ancora incompleta.
+- Motore di confronto, monitor rete Android, lettura locale a blocchi, storico, protocolli di upload/download riprendibili, sessioni di upload cifrate e relativi test esistono in forma parziale. Diversi componenti non sono ancora collegati al flusso effettivo.
+- **Non esiste ancora una sincronizzazione reale utilizzabile**, né pianificazione periodica completa. Non usare l'app per sincronizzare dati importanti e non presentare gli APK debug come prodotto finito.
+- L'ultima build Android raggruppata è riuscita prima delle modifiche successive alla scansione delle cartelle vuote e alle nuove dipendenze: serve un'altra build quando un gruppo coerente di modifiche sarà pronto. I volumi Docker mantengono SDK, NDK, Gradle, pub e keystore debug. L'utente preferisce evitare build APK dopo ogni piccola modifica.
+
+## Priorità e questioni tecniche
+
+1. Applicare l'istruzione multipiattaforma: interfacce indipendenti per filesystem, rete, OAuth, segreti, archivio e scheduler; adattatori Android concreti, altri sistemi non implementati. Separare i riferimenti diretti ai plugin dalla logica applicativa dove necessario.
+2. Sostituire `PreferencesSyncHistory` basato su `shared_preferences`: la documentazione del plugin sconsiglia dati critici perché la durabilità non è garantita. Scegliere e testare un database transazionale multipiattaforma dietro `SyncHistory`; non attivare eliminazioni basate sullo storico attuale. Non esistono ancora sincronizzazioni reali da migrare.
+3. Google Sign-In corrente supporta Android/iOS/macOS/web, non direttamente Windows/Linux; prevedere un'interfaccia OAuth e un futuro adattatore desktop. `flutter_secure_storage` e `shared_preferences` dichiarano supporto a tutte le piattaforme desiderate; verificare requisiti specifici al momento del porting. I job in background richiederanno adattatori e limiti specifici per ogni OS.
+4. Collegare in sicurezza scansioni complete, download e upload riprendibili, scritture SAF recuperabili, storico transazionale, prevenzione duplicati e conflitti. Gestire file vuoti, cartelle vuote, collisioni, modifiche simultanee, autorizzazioni revocate e documenti nativi. Prima di scrivere file reali servono test rappresentativi e recupero affidabile dopo arresti.
+5. Collegare policy rete a tutte le richieste e interrompere le richieste in corso quando la rete diventa vietata; implementare lavoro periodico Android con vincoli realistici. Verificare su Pixel e Drive reali dopo configurazione OAuth personale, senza chiedere credenziali in chat.
+
+## Lavoro non ancora committato alla stesura
+
+Potrebbero esserci modifiche in corso a `lib/drive/resumable_upload.dart` e relativi test, più nuovi file `drive_id_reservations.dart` e relativo test. Introducono ID Drive pre-generati per prevenire duplicati dopo interruzioni. L'ultima analisi mirata ha segnalato tre problemi di stile nel nuovo file e **i test non sono ancora passati per quel gruppo**. Verificare `git status`, correggere i problemi, testare e creare un commit separato; non sovrascrivere o perdere il lavoro.
+
+## Comandi utili
+
+- Analisi e test: `docker compose run --rm flutter`.
+- Test mirati senza risolvere nuovamente le dipendenze: `docker compose run --rm flutter flutter test --no-pub test/NOME_test.dart`.
+- Build debug al prossimo traguardo: `docker compose run --rm android`.
+- L'APK di build è in `build/app/outputs/flutter-apk/app-debug.apk`; le copie di prova nella stessa directory sono ignorate da Git.
+- Setup OAuth, ID web, SHA-1 della chiave debug e trasferimento tra PC sono spiegati in `README.md`. Non eliminare i volumi Docker; la chiave debug persistente serve per aggiornare l'app e mantenere valida la registrazione OAuth.
