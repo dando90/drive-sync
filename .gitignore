@@ -15,3 +15,5 @@ android/key.properties
 **/GoogleService-Info.plist
 .env
 .env.*
+.work/
+android/.kotlin/

@@ -1,0 +1,88 @@
+package it.drivesync.drivesync
+
+import android.content.ContentResolver
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.security.MessageDigest
+
+/** Produces a complete read-only inventory or throws. */
+class SafScanner(private val resolver: ContentResolver) {
+    private data class Directory(val id: String, val prefix: String)
+
+    fun scan(tree: Uri): List<Map<String, Any>> {
+        val result = mutableListOf<Map<String, Any>>()
+        val pending = ArrayDeque<Directory>()
+        val visited = mutableSetOf<String>()
+        pending.add(Directory(DocumentsContract.getTreeDocumentId(tree), ""))
+        while (pending.isNotEmpty()) {
+            val directory = pending.removeLast()
+            check(visited.add(directory.id)) { "Ciclo nelle cartelle" }
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
+            val columns = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_FLAGS
+            )
+            val names = mutableSetOf<String>()
+            val cursor = resolver.query(children, columns, null, null, null)
+                ?: throw IllegalStateException("Impossibile leggere la cartella")
+            cursor.use { rows ->
+                while (rows.moveToNext()) {
+                    val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    require(name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) { "Nome non valido" }
+                    check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
+                    val path = directory.prefix + name
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        pending.add(Directory(id, "$path/"))
+                        continue
+                    }
+                    val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                    val flags = if (flagsIndex >= 0 && !rows.isNull(flagsIndex)) rows.getInt(flagsIndex) else 0
+                    check(flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT == 0) { "Documento virtuale non supportato: $path" }
+                    val expectedTime = rows.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val expectedSize = rows.requiredLong(DocumentsContract.Document.COLUMN_SIZE)
+                    check(expectedTime > 0 && expectedSize >= 0) { "Metadati non validi: $path" }
+                    val fileUri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var byteCount = 0L
+                    resolver.openInputStream(fileUri)?.use { input ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count > 0) { digest.update(buffer, 0, count); byteCount += count }
+                        }
+                    } ?: throw IllegalStateException("Impossibile leggere: $path")
+                    check(byteCount == expectedSize) { "File modificato durante la lettura: $path" }
+                    val verifyColumns = arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE)
+                    val verify = resolver.query(fileUri, verifyColumns, null, null, null)
+                        ?: throw IllegalStateException("Impossibile rileggere metadati: $path")
+                    verify.use { current ->
+                        check(current.moveToFirst() && current.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED) == expectedTime && current.requiredLong(DocumentsContract.Document.COLUMN_SIZE) == expectedSize) { "File modificato durante la scansione: $path" }
+                    }
+                    val hash = digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                    result.add(mapOf("path" to path, "sha256" to hash, "modifiedMillis" to expectedTime))
+                }
+            }
+        }
+        return result
+    }
+
+    private fun Cursor.requiredString(column: String): String {
+        val index = getColumnIndex(column)
+        check(index >= 0 && !isNull(index)) { "Metadati mancanti: $column" }
+        return getString(index)
+    }
+
+    private fun Cursor.requiredLong(column: String): Long {
+        val index = getColumnIndex(column)
+        check(index >= 0 && !isNull(index)) { "Metadati mancanti: $column" }
+        return getLong(index)
+    }
+}

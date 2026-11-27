@@ -2,13 +2,13 @@
 
 > **Prototipo incompleto.** Non sincronizza ancora file. Non usare con dati reali fino al completamento e alla verifica delle funzioni di sincronizzazione.
 
-DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Il progetto include i progetti Android e iOS generati, un selettore Android con permesso persistente, una schermata sperimentale per consultare le cartelle Drive, il modello delle coppie, un motore di confronto e test con archivi simulati. Le coppie e le preferenze di rete sono salvate sul dispositivo, ma non avviano ancora la sincronizzazione.
+DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Il progetto include i progetti Android e iOS generati, un selettore Android con permesso persistente e una scansione locale sperimentale in sola lettura, una schermata per consultare le cartelle Drive, il modello delle coppie, un motore di confronto e test con archivi simulati. Le coppie e le preferenze di rete sono salvate sul dispositivo, ma non avviano ancora la sincronizzazione.
 
 ## Architettura
 
 - `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Il motore richiede implementazioni concrete degli archivi e uno storico persistente prima di poter operare su file reali.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
-- `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia.
+- `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale e non è ancora verificata su dispositivo.
 - `lib/drive`: autenticazione Google interattiva, lettura paginata delle cartelle, inventario ricorsivo sperimentale e un componente isolato per upload riprendibili. Quest'ultimo non è collegato all'app e non gestisce ancora i file vuoti. La navigazione richiede una configurazione OAuth personale e non è ancora stata verificata su un dispositivo.
 
 Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta è negata.

@@ -2,6 +2,8 @@ package it.drivesync.drivesync
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import java.util.concurrent.Executors
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -10,12 +12,27 @@ class MainActivity : FlutterActivity() {
     private val channelName = "it.drivesync/folders"
     private val selectFolder = 1001
     private var pending: MethodChannel.Result? = null
+    private val scannerExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method != "pickFolder") {
+                if (call.method == "scanTree") {
+                    val rawUri = call.argument<String>("treeUri")
+                    if (rawUri.isNullOrEmpty()) {
+                        result.error("invalid_tree", "Cartella non valida", null)
+                    } else {
+                        scannerExecutor.execute {
+                            try {
+                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri))
+                                runOnUiThread { result.success(files) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("scan_failed", e.message, null) }
+                            }
+                        }
+                    }
+                } else if (call.method != "pickFolder") {
                     result.notImplemented()
                 } else if (pending != null) {
                     result.error("busy", "Selezione già in corso", null)
@@ -34,6 +51,11 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+    }
+
+    override fun onDestroy() {
+        scannerExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     @Deprecated("Android activity result API")
