@@ -6,7 +6,7 @@ DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Andro
 
 ## Architettura
 
-- `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Lo storico SQLite transazionale è disponibile tramite un adattatore separato; il motore richiede ancora archivi reali e verifiche di recupero prima di operare sui file.
+- `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Lo storico SQLite transazionale è disponibile tramite un adattatore separato. Un blocco globale sperimentale serializza le esecuzioni, ma non è collegato ai trasferimenti e il recupero dopo un arresto è ancora da implementare. Il motore richiede archivi reali e verifiche di recupero prima di operare sui file.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
 - `lib/drive`: lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione e l'anteprima richiedono una configurazione OAuth personale e non sono ancora state verificate su un dispositivo. Le coppie sono associate all'account Google selezionato; quelle create prima di tale associazione richiedono di scegliere nuovamente la cartella Drive.

@@ -36,6 +36,10 @@ Le porte per autenticazione, filesystem, rete e segreti sono state separate dagl
 
 L'adattatore `SqliteSyncHistory` sostituisce il precedente storico su `shared_preferences`. Cinque test con SQLite verificano isolamento tra coppie, rollback, dati corrotti, percorsi invalidi e riapertura del database. L'anteprima apre lo storico tramite il punto di composizione della piattaforma. Analisi completa e 58 test passano; la build Android raggruppata è riuscita. Non esistono ancora trasferimenti o eliminazioni reali e restano necessari test end-to-end su dispositivo.
 
+## Ultimo progresso: coordinamento delle esecuzioni
+
+È disponibile un blocco SQLite globale sperimentale per serializzare le esecuzioni, anche quando coppie diverse si sovrappongono. La migrazione dello schema dalla versione 1 alla 2 conserva lo storico; nove test mirati di concorrenza, blocco persistente, migrazione e storico passano. Il blocco non è ancora collegato a trasferimenti reali: dopo un arresto lascia intenzionalmente una traccia e **manca ancora una procedura sicura per verificare e recuperare un blocco abbandonato**. Non abilitarlo nei flussi reali prima del recupero e dei test end-to-end. La prossima build Android raggruppata dovrà includere queste modifiche.
+
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.

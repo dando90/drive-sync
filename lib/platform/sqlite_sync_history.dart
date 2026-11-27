@@ -15,14 +15,27 @@ class SqliteSyncHistory implements HistoryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 1,
+      version: 2,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
+      onUpgrade: (db, oldVersion, _) => upgradeSchema(db, oldVersion),
     );
     return SqliteSyncHistory(database);
   }
 
-  static Future<void> createSchema(DatabaseExecutor database) =>
+  static Future<void> createSchema(DatabaseExecutor database) async {
+    await createHistorySchema(database);
+    await createRunLeaseSchema(database);
+  }
+
+  static Future<void> upgradeSchema(
+    DatabaseExecutor database,
+    int oldVersion,
+  ) async {
+    if (oldVersion < 2) await createRunLeaseSchema(database);
+  }
+
+  static Future<void> createHistorySchema(DatabaseExecutor database) =>
       database.execute('''
     CREATE TABLE sync_history (
       pair_id TEXT NOT NULL,
@@ -35,6 +48,16 @@ class SqliteSyncHistory implements HistoryStore {
       CHECK ((local_hash IS NULL) = (local_modified IS NULL)),
       CHECK ((cloud_hash IS NULL) = (cloud_modified IS NULL)),
       CHECK (local_hash IS NOT NULL OR cloud_hash IS NOT NULL)
+    )
+  ''');
+
+  static Future<void> createRunLeaseSchema(DatabaseExecutor database) =>
+      database.execute('''
+    CREATE TABLE sync_run_leases (
+      slot INTEGER PRIMARY KEY CHECK (slot = 1),
+      pair_id TEXT NOT NULL,
+      owner_token TEXT NOT NULL,
+      started_at INTEGER NOT NULL
     )
   ''');
 
