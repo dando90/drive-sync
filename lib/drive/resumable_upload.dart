@@ -35,8 +35,20 @@ class ResumableDriveUpload {
     required String parentId,
     required UploadSource source,
     String? existingFileId,
+    String? newFileId,
     bool Function()? networkPermitted,
   }) async {
+    if (existingFileId == null && newFileId == null) {
+      throw ArgumentError('Serve un ID Drive prenotato per i nuovi file');
+    }
+    if (existingFileId != null && newFileId != null) {
+      throw ArgumentError('Indicare un solo identificativo file');
+    }
+    for (final id in [existingFileId, newFileId]) {
+      if (id != null && !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
+        throw const FormatException('ID file Drive non valido');
+      }
+    }
     if (source.length <= 0) {
       throw UnsupportedError('File vuoti non ancora supportati');
     }
@@ -53,10 +65,6 @@ class ResumableDriveUpload {
     while (true) {
       checkNetwork();
       if (session == null) {
-        if (existingFileId != null &&
-            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(existingFileId)) {
-          throw const FormatException('ID file Drive non valido');
-        }
         final uri = Uri.https(
           'www.googleapis.com',
           '/upload/drive/v3/files${existingFileId == null ? '' : '/$existingFileId'}',
@@ -71,6 +79,7 @@ class ResumableDriveUpload {
         final metadata = jsonEncode({
           'name': name,
           if (existingFileId == null) 'parents': [parentId],
+          if (newFileId != null) 'id': newFileId,
         });
         final response = existingFileId == null
             ? await client.post(uri, headers: requestHeaders, body: metadata)
@@ -103,6 +112,12 @@ class ResumableDriveUpload {
       }
       if (status.statusCode == 200 || status.statusCode == 201) {
         final id = _fileId(status.body);
+        if ((existingFileId ?? newFileId) != null &&
+            id != (existingFileId ?? newFileId)) {
+          throw StateError(
+            'Drive ha restituito un ID diverso da quello atteso',
+          );
+        }
         await sessions.remove(key);
         return id;
       }
@@ -132,6 +147,12 @@ class ResumableDriveUpload {
         );
         if (part.statusCode == 200 || part.statusCode == 201) {
           final id = _fileId(part.body);
+          if ((existingFileId ?? newFileId) != null &&
+              id != (existingFileId ?? newFileId)) {
+            throw StateError(
+              'Drive ha restituito un ID diverso da quello atteso',
+            );
+          }
           await sessions.remove(key);
           return id;
         }

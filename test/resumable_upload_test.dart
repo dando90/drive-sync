@@ -55,6 +55,7 @@ void main() {
         key: 'key',
         name: 'x',
         parentId: 'root',
+        newFileId: 'file-id',
         source: source,
       ),
       'file-id',
@@ -62,6 +63,42 @@ void main() {
     expect(sessions.session, isNull);
   });
 
+  test(
+    'creates using the reserved file ID to avoid duplicate retries',
+    () async {
+      final sessions = Sessions();
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          expect(request.method, 'POST');
+          expect(request.body, contains('"id":"reserved-id"'));
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://www.googleapis.com/upload/session'},
+          );
+        }
+        if (calls == 2) return http.Response('', 308);
+        return http.Response('{"id":"reserved-id"}', 200);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        sessions: sessions,
+        headers: () async => {},
+      );
+      expect(
+        await uploader.upload(
+          key: 'key',
+          name: 'x',
+          parentId: 'root',
+          newFileId: 'reserved-id',
+          source: Source(Uint8List(1)),
+        ),
+        'reserved-id',
+      );
+    },
+  );
   test('updates an existing Drive file with PATCH', () async {
     final sessions = Sessions();
     var calls = 0;
@@ -118,6 +155,7 @@ void main() {
           key: 'key',
           name: 'x',
           parentId: 'root',
+          newFileId: 'file-id',
           source: Source(Uint8List(1)),
           networkPermitted: () => allowed,
         ),
@@ -147,6 +185,7 @@ void main() {
           key: 'key',
           name: 'x',
           parentId: 'root',
+          newFileId: 'file-id',
           source: Source(Uint8List(1)),
         ),
         throwsStateError,
@@ -169,6 +208,7 @@ void main() {
         key: 'key',
         name: 'x',
         parentId: 'root',
+        newFileId: 'file-id',
         source: Source(Uint8List(1)),
       ),
       throwsFormatException,

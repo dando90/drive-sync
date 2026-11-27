@@ -24,10 +24,9 @@ App Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 4. Collegare in sicurezza scansioni complete, download e upload riprendibili, scritture SAF recuperabili, storico transazionale, prevenzione duplicati e conflitti. Gestire file vuoti, cartelle vuote, collisioni, modifiche simultanee, autorizzazioni revocate e documenti nativi. Prima di scrivere file reali servono test rappresentativi e recupero affidabile dopo arresti.
 5. Collegare policy rete a tutte le richieste e interrompere le richieste in corso quando la rete diventa vietata; implementare lavoro periodico Android con vincoli realistici. Verificare su Pixel e Drive reali dopo configurazione OAuth personale, senza chiedere credenziali in chat.
 
-## Lavoro non ancora committato alla stesura
+## Ultimo progresso verificato
 
-Potrebbero esserci modifiche in corso a `lib/drive/resumable_upload.dart` e relativi test, più nuovi file `drive_id_reservations.dart` e relativo test. Introducono ID Drive pre-generati per prevenire duplicati dopo interruzioni. L'ultima analisi mirata ha segnalato tre problemi di stile nel nuovo file e **i test non sono ancora passati per quel gruppo**. Verificare `git status`, correggere i problemi, testare e creare un commit separato; non sovrascrivere o perdere il lavoro.
-
+Il componente sperimentale di upload richiede un ID Drive pre-generato per i nuovi file, conservato in modo da poter riutilizzare lo stesso ID dopo un'interruzione. I nove test mirati di prenotazione ID e upload sono passati, insieme all'analisi mirata. Questi componenti non sono ancora collegati alla sincronizzazione reale, e la riconciliazione completa dopo la scadenza di una sessione resta da implementare. La modifica è solo Dart: la prossima build Android resta da eseguire al prossimo traguardo raggruppato.
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.
