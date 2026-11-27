@@ -5,8 +5,7 @@ import 'config/settings_repository.dart';
 import 'config/sync_settings.dart';
 import 'drive/drive_browser_page.dart';
 import 'drive/drive_folder_browser.dart';
-import 'platform/local_folder_picker.dart';
-import 'platform/android_tree_scanner.dart';
+import 'platform/platform_services.dart';
 import 'sync/sync_planner.dart';
 import 'sync/sync_preview_page.dart';
 
@@ -231,6 +230,7 @@ class PairEditor extends StatefulWidget {
 }
 
 class _PairEditorState extends State<PairEditor> {
+  final _folders = PlatformServices.current().local;
   String? _local;
   DriveFolder? _drive;
   String? _driveAccountId;
@@ -258,7 +258,7 @@ class _PairEditorState extends State<PairEditor> {
 
   Future<void> _pickLocal() async {
     try {
-      final local = await LocalFolderPicker().pick();
+      final local = await _folders.pickFolder();
       if (mounted && local != null) {
         setState(() {
           _local = local;
@@ -283,8 +283,8 @@ class _PairEditorState extends State<PairEditor> {
       _scannedFiles = null;
     });
     try {
-      final files = await AndroidTreeScanner().scan(tree);
-      if (mounted) setState(() => _scannedFiles = files.length);
+      final files = await _folders.scan(tree);
+      if (mounted) setState(() => _scannedFiles = files.files.length);
     } catch (error) {
       if (mounted) setState(() => _error = 'Scansione non riuscita: $error');
     } finally {

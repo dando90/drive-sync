@@ -1,12 +1,16 @@
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../ports/drive_auth.dart';
+
 /// Interactive sign-in; it must be started from a user gesture.
-class DriveSignIn {
+class DriveSignIn implements DriveAuth {
   static const scopes = ['https://www.googleapis.com/auth/drive'];
   static bool _initialized = false;
   GoogleSignInAccount? _account;
+  @override
   String? get accountId => _account?.id;
 
+  @override
   Future<String> signIn({required String webClientId}) async {
     if (webClientId.isEmpty) {
       throw StateError('Configurare il client OAuth web');
@@ -21,6 +25,7 @@ class DriveSignIn {
     return account.email;
   }
 
+  @override
   Future<Map<String, String>> headers() async {
     final account = _account;
     if (account == null) throw StateError('Accesso Google necessario');
@@ -31,6 +36,7 @@ class DriveSignIn {
     return headers;
   }
 
+  @override
   Future<void> signOut() async {
     await GoogleSignIn.instance.signOut();
     _account = null;

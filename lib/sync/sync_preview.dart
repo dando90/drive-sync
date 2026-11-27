@@ -8,12 +8,6 @@ class PreviewItem {
   final SyncAction action;
 }
 
-class LocalSnapshot {
-  const LocalSnapshot({required this.files, this.directories = const []});
-  final List<StoredFile> files;
-  final List<String> directories;
-}
-
 class SyncPreviewResult {
   const SyncPreviewResult({
     required this.items,

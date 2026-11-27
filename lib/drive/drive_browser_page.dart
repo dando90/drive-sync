@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'drive_folder_browser.dart';
-import 'drive_sign_in.dart';
+import '../platform/platform_services.dart';
 
 class DriveSelection {
   const DriveSelection({required this.folder, required this.accountId});
@@ -18,7 +18,7 @@ class DriveBrowserPage extends StatefulWidget {
 }
 
 class _DriveBrowserPageState extends State<DriveBrowserPage> {
-  final _signIn = DriveSignIn();
+  final _signIn = PlatformServices.current().auth;
   final _client = http.Client();
   final _parents = <DriveFolder>[
     const DriveFolder(id: 'root', name: 'Il mio Drive'),

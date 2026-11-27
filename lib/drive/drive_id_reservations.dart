@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
-import 'secure_upload_sessions.dart';
+import '../ports/secret_vault.dart';
 
 /// Reserves a stable Drive ID before creating a file, so retries use the same ID.
 /// Callers must release an ID only after verifying the remote file and
@@ -57,7 +57,9 @@ class DriveIdReservations {
     });
     final response = await client.get(uri, headers: await headers());
     if (response.statusCode != 200) {
-      throw StateError('Prenotazione ID Drive fallita (HTTP ${response.statusCode})');
+      throw StateError(
+        'Prenotazione ID Drive fallita (HTTP ${response.statusCode})',
+      );
     }
     final json = jsonDecode(response.body);
     if (json is! Map<String, dynamic> ||

@@ -6,9 +6,7 @@ import 'package:http/http.dart' as http;
 import '../config/sync_settings.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
-import '../drive/drive_sign_in.dart';
-import '../platform/android_tree_scanner.dart';
-import '../platform/network_monitor.dart';
+import '../platform/platform_services.dart';
 import '../sync/preferences_sync_history.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -26,7 +24,8 @@ class SyncPreviewPage extends StatefulWidget {
 }
 
 class _SyncPreviewPageState extends State<SyncPreviewPage> {
-  final _signIn = DriveSignIn();
+  final _services = PlatformServices.current();
+  late final _signIn = _services.auth;
   final _client = http.Client();
   late final StreamSubscription<NetworkKind> _networkSubscription;
   NetworkKind _network = NetworkKind.unknown;
@@ -42,7 +41,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
   @override
   void initState() {
     super.initState();
-    _networkSubscription = AndroidNetworkMonitor().watch().listen(
+    _networkSubscription = _services.network.watch().listen(
       (state) {
         if (mounted) setState(() => _network = state);
       },
@@ -95,15 +94,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
         headers: _signIn.headers,
       );
       final preview = SyncPreview(
-        localScan: () async {
-          final snapshot = await AndroidTreeScanner().scanSnapshot(
-            widget.pair.localTreeUri,
-          );
-          return LocalSnapshot(
-            files: snapshot.files,
-            directories: snapshot.directories,
-          );
-        },
+        localScan: () => _services.local.scan(widget.pair.localTreeUri),
         driveScan: () => inventory.scan(widget.pair.driveFolderId),
         checksum: (file, allowed) =>
             resolver.resolve(file, networkPermitted: allowed),

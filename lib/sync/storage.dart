@@ -10,6 +10,13 @@ class StoredFile {
   final FileVersion version;
 }
 
+/// Complete local scan including empty directories.
+class LocalSnapshot {
+  const LocalSnapshot({required this.files, this.directories = const []});
+  final List<StoredFile> files;
+  final List<String> directories;
+}
+
 /// Platform-specific directory implementation. An incomplete or failed scan
 /// must throw, never report missing files as an empty directory.
 abstract interface class FileStore {

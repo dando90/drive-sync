@@ -1,34 +1,16 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../ports/secret_vault.dart';
+
+export '../ports/secret_vault.dart';
 
 import 'resumable_upload.dart';
-
-abstract interface class SecretVault {
-  Future<String?> read(String key);
-  Future<void> write(String key, String value);
-  Future<void> delete(String key);
-}
-
-class PlatformSecretVault implements SecretVault {
-  PlatformSecretVault({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
-  final FlutterSecureStorage _storage;
-  @override
-  Future<String?> read(String key) => _storage.read(key: key);
-  @override
-  Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value);
-  @override
-  Future<void> delete(String key) => _storage.delete(key: key);
-}
 
 /// Session URIs are sensitive bearer-like capabilities. The caller's key must
 /// bind account, source fingerprint and destination to this specific transfer.
 class SecureUploadSessions implements UploadSessionStore {
-  SecureUploadSessions({SecretVault? vault})
-    : _vault = vault ?? PlatformSecretVault();
+  SecureUploadSessions({required SecretVault vault}) : _vault = vault;
   final SecretVault _vault;
   String _key(String identity) {
     if (identity.isEmpty) throw ArgumentError('Identità trasferimento vuota');

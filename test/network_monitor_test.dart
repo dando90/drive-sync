@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:drivesync/platform/network_monitor.dart';
+import 'package:drivesync/sync/network_gate.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 
