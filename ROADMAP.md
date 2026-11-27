@@ -22,6 +22,16 @@ Gli accoppiamenti e i limiti da affrontare prima di ampliare lo scope sono:
 - **Impronte e metadati:** l'MVP confronta SHA-256 e date di modifica, ma provider e filesystem differiscono per disponibilità degli hash, precisione degli orologi, nomi, maiuscole/minuscole e file virtuali. Serviranno strategie esplicite per il confronto e i conflitti.
 - **Persistenza e operazioni:** lo storico sperimentale attuale usa `shared_preferences`, inadatto come fonte critica per decisioni distruttive. È prioritario un archivio transazionale prima di attivare sincronizzazioni reali. Anche concorrenza, interruzioni e recupero di scritture/spostamenti richiedono verifiche specifiche.
 
+## Passi successivi per rendere indipendenti locale e Drive
+
+Questi passi sono preparatori alla visione futura: non abilitano da soli nuovi provider o modalità e non sostituiscono il completamento dell'MVP Android/Drive.
+
+1. **Definire due endpoint neutri.** Rappresentare ogni lato con identità stabile del provider, eventuale account e identificativo opaco della radice. Evitare che il motore interpreti un URI Android o un ID Drive. Mantenere separati selezione, autorizzazione e accesso ai contenuti.
+2. **Generalizzare inventari e capacità.** Esporre attraverso il contratto storage file, directory, versioni, limiti e voci non supportate. Dichiarare quali operazioni sono effettivamente disponibili, incluse scritture condizionali e atomiche, eliminazioni e ripresa; se una garanzia manca, fermarsi o segnalare il limite invece di simularla.
+3. **Rendere neutri pianificatore e storico.** Sostituire progressivamente i ruoli fissi `local`/`cloud` e le azioni upload/download con riferimenti ai due lati e direzioni relative. Mantenere indipendenti le policy di rete: una coppia locale–locale non deve richiedere Internet.
+4. **Separare l'anteprima dagli SDK.** Fare in modo che confronto, conflitti e piano operino su inventari neutri. Tradurre metadati, impronte, documenti Google e errori nell'adattatore Drive; conservare nell'interfaccia i nomi comprensibili all'utente.
+5. **Migrare senza perdere identità o storico.** Versionare le configurazioni persistite e convertire esplicitamente le coppie Android/Drive esistenti nei due endpoint, preservando associazione dell'account, direzione, policy e storico verificato. In caso di dati ambigui o permessi non ripristinabili, sospendere e chiedere una nuova selezione senza interpretare l'assenza come eliminazione.
+6. **Verificare prima di ampliare lo scope.** Eseguire i test di regressione dell'MVP e test del motore con due provider simulati, inclusi errori, collisioni e assenza di capacità. Solo successivamente progettare e implementare, su richiesta, adattatori desktop, dispositivi rimovibili e altre modalità.
 ## Evoluzione successiva all'MVP
 
 1. Estrarre progressivamente un modello a due endpoint e un'interfaccia provider con capacità dichiarate, mantenendo Android/Drive funzionante e migrando in modo verificabile le configurazioni e lo storico.
