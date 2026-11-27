@@ -19,6 +19,20 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
 
+String networkAvailabilityMessage(NetworkPolicy policy, NetworkKind network) {
+  if (networkAllowed(policy, network)) return 'Rete consentita';
+  if (network == NetworkKind.offline) {
+    return 'Nessuna connessione disponibile. Connettiti a una rete consentita per calcolare l’anteprima.';
+  }
+  if (network == NetworkKind.unknown) {
+    return 'Rete non identificata o non disponibile. Controlla la connessione e le impostazioni di rete.';
+  }
+  if (policy == NetworkPolicy.wifiOnly) {
+    return 'Rete non consentita: questa coppia usa solo il Wi-Fi. Connettiti al Wi-Fi oppure modifica la preferenza di rete.';
+  }
+  return 'Rete non consentita: il roaming è disattivato per questa coppia. Usa il Wi-Fi o dati mobili senza roaming, oppure modifica la preferenza di rete.';
+}
+
 class SyncPreviewPage extends StatefulWidget {
   const SyncPreviewPage({
     super.key,
@@ -263,9 +277,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         ),
         const SizedBox(height: 8),
         Text(
-          _allowed
-              ? 'Rete consentita'
-              : 'Rete non consentita o non identificata',
+          networkAvailabilityMessage(
+            effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
+            _gate.current,
+          ),
+          style: _allowed
+              ? null
+              : TextStyle(color: Theme.of(context).colorScheme.error),
         ),
         FilledButton(
           onPressed: _allowed && !_busy ? _run : null,
