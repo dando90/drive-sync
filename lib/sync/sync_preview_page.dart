@@ -4,9 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/sync_settings.dart';
+import '../config/google_client_id.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
+import '../drive/drive_id_reservations.dart';
+import '../drive/drive_lookup.dart';
+import '../drive/new_file_upload.dart';
+import '../drive/resumable_upload.dart';
+import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
+import 'network_gate.dart';
+import 'policy_http_client.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -23,42 +31,143 @@ class SyncPreviewPage extends StatefulWidget {
   State<SyncPreviewPage> createState() => _SyncPreviewPageState();
 }
 
-class _SyncPreviewPageState extends State<SyncPreviewPage> {
+class _SyncPreviewPageState extends State<SyncPreviewPage>
+    with WidgetsBindingObserver {
   final _services = PlatformServices.current();
   late final _signIn = _services.auth;
   final _client = http.Client();
   late final StreamSubscription<NetworkKind> _networkSubscription;
-  NetworkKind _network = NetworkKind.unknown;
+  late final NetworkGate _gate;
+  PolicyHttpClient? _uploadClient;
+  bool _foreground = true;
   SyncPreviewResult? _result;
   String? _error;
   bool _busy = false;
 
   bool get _allowed => networkAllowed(
     effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
-    _network,
+    _gate.current,
   );
 
   @override
   void initState() {
     super.initState();
-    _networkSubscription = _services.network.watch().listen(
-      (state) {
-        if (mounted) setState(() => _network = state);
-      },
-      onError: (_) {
-        if (mounted) setState(() => _network = NetworkKind.unknown);
-      },
-      onDone: () {
-        if (mounted) setState(() => _network = NetworkKind.unknown);
-      },
-    );
+    WidgetsBinding.instance.addObserver(this);
+    _gate = NetworkGate(_services.network.watch());
+    _networkSubscription = _gate.changes.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) _uploadClient?.close();
   }
 
   @override
   void dispose() {
     _networkSubscription.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _uploadClient?.close();
+    _gate.dispose();
     _client.close();
     super.dispose();
+  }
+
+  Future<void> _upload(PreviewItem item) async {
+    if (_busy || !_allowed || !_foreground || !item.newRemoteFile) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    HistoryStore? history;
+    PolicyHttpClient? client;
+    try {
+      final account = widget.pair.driveAccountId;
+      if (account == null || _signIn.accountId != account) {
+        throw StateError('Accedi nuovamente e verifica l’account Google');
+      }
+      final snapshot = await _services.local.scan(widget.pair.localTreeUri);
+      final matches = snapshot.files
+          .where((file) => file.path == item.path)
+          .toList();
+      if (matches.length != 1) throw StateError('File locale non trovato');
+      final expected = matches.single.version;
+      final source = await _services.local.openSource(
+        widget.pair.localTreeUri,
+        item.path,
+        expected,
+      );
+      if (!_allowed || !_foreground || !mounted) {
+        throw StateError('Trasferimento interrotto');
+      }
+      client = PolicyHttpClient(
+        http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _uploadClient = client;
+      history = await _services.openHistory();
+      bool permitted() => mounted && _foreground && _allowed;
+      final sessions = SecureUploadSessions(vault: _services.vault);
+      final operation = NewFileUpload(
+        guard: _services.runGuard,
+        history: history,
+        lookup: DriveLookup(
+          client: client,
+          headers: _signIn.headers,
+          networkPermitted: permitted,
+        ),
+        ids: DriveIdReservations(
+          client: client,
+          headers: _signIn.headers,
+          vault: _services.vault,
+        ),
+        uploader: ResumableDriveUpload(
+          client: client,
+          headers: _signIn.headers,
+          sessions: sessions,
+        ),
+        checksum: DriveChecksumResolver(
+          client: client,
+          headers: _signIn.headers,
+        ),
+      );
+      final result = await operation.run(
+        pairId: widget.pair.id,
+        expectedAccountId: account,
+        currentAccountId: _signIn.accountId ?? '',
+        parentId: widget.pair.driveFolderId,
+        relativePath: item.path,
+        expectedLocal: expected,
+        source: source,
+        networkPermitted: permitted,
+        verifyLocal: () async {
+          final scan = await _services.local.scan(widget.pair.localTreeUri);
+          final files = scan.files
+              .where((file) => file.path == item.path)
+              .toList();
+          return files.length == 1 ? files.single.version : null;
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _result = null;
+          _error = result.cleanupPending
+              ? 'File caricato e verificato; alcune informazioni temporanee non sono state eliminate.'
+              : 'File caricato e verificato su Google Drive.';
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Caricamento interrotto: $error');
+    } finally {
+      client?.close();
+      _uploadClient = null;
+      await history?.close();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _run() async {
@@ -77,7 +186,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
     });
     HistoryStore? history;
     try {
-      const clientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+      final clientId = await GoogleClientId.load() ?? '';
       await _signIn.signIn(webClientId: clientId);
       if (_signIn.accountId != widget.pair.driveAccountId) {
         throw StateError(
@@ -142,6 +251,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
         const Text(
           'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
         ),
+        const Text(
+          'Prova manuale: puoi caricare o riprendere un singolo file non vuoto nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
+        ),
         const SizedBox(height: 8),
         const Text(
           'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
@@ -168,6 +280,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
             ListTile(
               title: Text(item.path),
               subtitle: Text(_label(item.action)),
+              trailing: item.newRemoteFile
+                  ? TextButton(
+                      onPressed: _allowed && !_busy
+                          ? () => _upload(item)
+                          : null,
+                      child: const Text('Carica / riprendi'),
+                    )
+                  : null,
             ),
           if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
             const Text('Cartelle vuote non ancora sincronizzabili:'),

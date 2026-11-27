@@ -3,9 +3,14 @@ import 'storage.dart';
 import 'sync_planner.dart';
 
 class PreviewItem {
-  const PreviewItem({required this.path, required this.action});
+  const PreviewItem({
+    required this.path,
+    required this.action,
+    this.newRemoteFile = false,
+  });
   final String path;
   final SyncAction action;
+  final bool newRemoteFile;
 }
 
 class SyncPreviewResult {
@@ -130,8 +135,15 @@ class SyncPreview {
         cloud: remote[path],
         previous: previous[path],
       );
-      if (action != SyncAction.none) {
-        items.add(PreviewItem(path: path, action: action));
+      final candidate =
+          local[path] != null &&
+          previous[path] == null &&
+          !path.contains('/') &&
+          direction == SyncDirection.localToCloud;
+      if (action != SyncAction.none || candidate) {
+        items.add(
+          PreviewItem(path: path, action: action, newRemoteFile: candidate),
+        );
       }
     }
     items.sort((a, b) => a.path.compareTo(b.path));

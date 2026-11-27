@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import '../drive/resumable_upload.dart';
+import '../sync/upload_source.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 

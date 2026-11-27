@@ -4,12 +4,27 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import java.util.concurrent.Executors
+import java.util.UUID
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        // Foreground-only prototype: all app components currently run in this
+        // process. Process death releases the lock, without a stale DB lease.
+        private var uploadOwner: String? = null
+        @Synchronized private fun acquireUpload(): String? {
+            if (uploadOwner != null) return null
+            return UUID.randomUUID().toString().also { uploadOwner = it }
+        }
+        @Synchronized private fun releaseUpload(token: String): Boolean {
+            if (uploadOwner != token) return false
+            uploadOwner = null
+            return true
+        }
+    }
     private val channelName = "it.drivesync/folders"
     private val selectFolder = 1001
     private var pending: MethodChannel.Result? = null
@@ -18,6 +33,17 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/run_guard")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "acquire" -> result.success(acquireUpload())
+                    "release" -> {
+                        val token = call.argument<String>("token")
+                        result.success(token != null && releaseUpload(token))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         networkMonitor = NetworkMonitor(this).also {
             EventChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/network").setStreamHandler(it)
         }

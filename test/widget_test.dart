@@ -50,7 +50,7 @@ void main() {
   testWidgets('mostra lo stato di sviluppo', (tester) async {
     await tester.pumpWidget(const DriveSyncApp());
     await tester.pumpAndSettle();
-    expect(find.textContaining('non è ancora disponibile'), findsOneWidget);
+    expect(find.textContaining('prova manuale'), findsOneWidget);
     expect(find.byType(MaterialApp), findsOneWidget);
     expect(find.text('Aggiungi coppia'), findsOneWidget);
   });

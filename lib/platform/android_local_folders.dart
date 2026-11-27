@@ -1,5 +1,7 @@
 import '../ports/local_folders.dart';
 import '../sync/storage.dart';
+import '../sync/sync_planner.dart';
+import '../sync/upload_source.dart';
 import 'android_tree_scanner.dart';
 import 'local_folder_picker.dart';
 
@@ -17,5 +19,20 @@ class AndroidLocalFolders implements LocalFolders {
   Future<LocalSnapshot> scan(String treeUri) async {
     final result = await _scanner.scanSnapshot(treeUri);
     return LocalSnapshot(files: result.files, directories: result.directories);
+  }
+
+  @override
+  Future<UploadSource> openSource(
+    String treeUri,
+    String path,
+    FileVersion expected,
+  ) async {
+    final result = await _scanner.scanSnapshot(treeUri);
+    final matches = result.files.where((file) => file.path == path).toList();
+    if (matches.length != 1 ||
+        matches.single.version.fingerprint != expected.fingerprint) {
+      throw StateError('File locale non trovato o modificato');
+    }
+    return AndroidUploadSource(matches.single);
   }
 }

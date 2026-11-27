@@ -13,7 +13,7 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 - L'utente ha provato sul telefono l'APK `build/app/outputs/flutter-apk/drivesync-scansione-debug.apk`: la scansione di una cartella scelta ha restituito il numero di file atteso. Non equivale a una verifica completa dei provider o dei trasferimenti.
 - Esiste un'anteprima di sincronizzazione in sola lettura con associazione all'account Google, inventario Drive, rilevamento conflitti file/cartella e documenti non supportati. Non è stata provata con un account Drive reale; richiede OAuth personale. La gestione delle cartelle vuote è ancora incompleta.
 - Motore di confronto, monitor rete Android, lettura locale a blocchi, storico, protocolli di upload/download riprendibili, sessioni di upload cifrate e relativi test esistono in forma parziale. Diversi componenti non sono ancora collegati al flusso effettivo.
-- **Non esiste ancora una sincronizzazione reale utilizzabile**, né pianificazione periodica completa. Non usare l'app per sincronizzare dati importanti e non presentare gli APK debug come prodotto finito.
+- **È disponibile una prova manuale sperimentale di upload di un file nuovo**, da verificare con Drive reale. Non esiste ancora la sincronizzazione completa né pianificazione periodica. Usare solo file e cartelle di prova.
 - La build Android raggruppata dopo il refactoring, le cartelle vuote e l'aggiunta di SQLite è riuscita. L'APK risultante non è stato installato né verificato con OAuth e Drive reali. I volumi Docker mantengono SDK, NDK, Gradle, pub e keystore debug. L'utente preferisce evitare build APK dopo ogni piccola modifica.
 
 ## Priorità e questioni tecniche
@@ -46,11 +46,15 @@ Il componente `DriveLookup` risolve la radice dell'account, cerca tutti i file c
 
 ## Ultimo progresso: coordinamento del primo upload
 
-Il coordinatore sperimentale per caricare un file nuovo verifica identità, collisioni, contenuto e storico; sette test mirati e analisi mirata sono passati, inclusi recupero dopo risposta persa e collisione durante il trasferimento. Il flusso non è ancora collegato all'interfaccia né verificato con Drive reale. Una collisione concorrente può creare un duplicato prima di essere rilevata: non viene aggiornata la cronologia. Restano da risolvere il recupero del blocco abbandonato, le richieste in corso durante cambi rete e i test su dispositivo.
+Il coordinatore sperimentale per caricare un file nuovo verifica identità, collisioni, contenuto e storico; sette test mirati e analisi mirata sono passati, inclusi recupero dopo risposta persa e collisione durante il trasferimento. Il flusso è ora collegato all'interfaccia per una prova manuale limitata; non è verificato con Drive reale. Una collisione concorrente può creare un duplicato prima di essere rilevata: non viene aggiornata la cronologia. Restano da risolvere il recupero del blocco abbandonato, le richieste in corso durante cambi rete e i test su dispositivo.
 
 ## Ultimo progresso: interruzione delle richieste
 
 Il client HTTP sperimentale applica la policy di rete e segnala l'annullamento delle richieste attive quando la rete diventa vietata. Analisi mirata e sei test su rete e client simulato passano. Non è ancora collegato all'upload né verificato con IO reale e su Android; il sistema può segnalare il cambio rete in ritardo, quindi non è una garanzia assoluta contro traffico mobile. Restano necessari integrazione, test reali e recupero sicuro del blocco prima dell'APK di trasferimento.
+
+## Prova manuale del primo upload
+
+È collegato il caricamento manuale di un singolo file non vuoto direttamente nella cartella locale scelta, verso la cartella Drive della coppia locale→cloud. Il client applica la policy di rete e interrompe richieste quando rileva una rete vietata; il sistema può notificare il cambio in ritardo. L'app deve rimanere in primo piano. Un blocco Android di processo serializza solo questa prova; non sostituisce il coordinamento cross-process necessario per il futuro background. L'ID OAuth web pubblico può essere inserito sul telefono. Dopo interruzione l'ID Drive prenotato consente di riconciliare un file già creato; collisioni concorrenti possono produrre duplicati prima del rilevamento. Nessuna modifica o eliminazione di file esistenti è attivata. I test automatici includono casi simulati e annullamento HTTP su loopback; resta da verificare OAuth, SAF e upload su Pixel con un account reale. Usare file di prova e dati mobili disattivati nella prima prova.
 
 ## Comandi utili
 

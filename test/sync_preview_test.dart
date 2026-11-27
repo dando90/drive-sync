@@ -21,6 +21,37 @@ class History implements SyncHistory {
 
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test(
+    'offers a retry for an untracked root file already present on Drive',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'a', version: version)],
+        ),
+        driveScan: () async => DriveInventoryResult(
+          files: [
+            DriveBinaryFile(
+              id: 'id',
+              path: 'a',
+              modifiedAt: DateTime.utc(2025),
+              size: 1,
+              sha256: null,
+            ),
+          ],
+          unsupported: const [],
+        ),
+        checksum: (_, __) async => 'a',
+        history: History(),
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      expect(result.items.single.newRemoteFile, isTrue);
+      expect(result.items.single.action, SyncAction.none);
+    },
+  );
   test('plans local upload without changing history', () async {
     final history = History();
     final preview = SyncPreview(

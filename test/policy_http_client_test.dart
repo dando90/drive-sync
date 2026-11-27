@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drivesync/sync/network_gate.dart';
 import 'package:drivesync/sync/policy_http_client.dart';
@@ -18,6 +19,37 @@ class PendingClient extends http.BaseClient {
 }
 
 void main() {
+  test(
+    'IO client aborts an actual in-flight request after a network change',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final arrived = Completer<void>();
+      server.listen((request) {
+        arrived.complete();
+      });
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final client = PolicyHttpClient(
+        http.Client(),
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      events.add(NetworkKind.wifi);
+      final result = client.get(Uri.http('127.0.0.1:${server.port}', '/'));
+      final assertion = expectLater(
+        result,
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await arrived.future.timeout(const Duration(seconds: 10));
+      events.add(NetworkKind.mobile);
+      await assertion.timeout(const Duration(seconds: 10));
+      client.close();
+      await gate.dispose();
+      await events.close();
+      await server.close(force: true);
+    },
+  );
   test('blocks a request on a disallowed network', () async {
     final events = StreamController<NetworkKind>(sync: true);
     final gate = NetworkGate(events.stream);

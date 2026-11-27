@@ -3,11 +3,16 @@ import 'dart:io';
 import '../ports/drive_auth.dart';
 import '../ports/local_folders.dart';
 import '../ports/network_events.dart';
+import '../ports/secret_vault.dart';
+import '../sync/run_guard.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
+import '../sync/upload_source.dart';
 import 'android_local_folders.dart';
+import 'android_foreground_guard.dart';
 import 'google_drive_sign_in.dart';
 import 'network_monitor.dart';
+import 'platform_secret_vault.dart';
 import 'sqlite_sync_history.dart';
 
 /// Composition root: only Android has implementations in the current release.
@@ -17,11 +22,15 @@ class PlatformServices {
     required this.network,
     required this.auth,
     required this.openHistory,
+    required this.runGuard,
+    required this.vault,
   });
   final LocalFolders local;
   final NetworkEvents network;
   final DriveAuth auth;
   final Future<HistoryStore> Function() openHistory;
+  final SyncRunGuard runGuard;
+  final SecretVault vault;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -30,6 +39,8 @@ class PlatformServices {
         network: AndroidNetworkMonitor(),
         auth: DriveSignIn(),
         openHistory: SqliteSyncHistory.open,
+        runGuard: AndroidForegroundGuard(),
+        vault: PlatformSecretVault(),
       );
     }
     return PlatformServices(
@@ -38,11 +49,25 @@ class PlatformServices {
       auth: _UnsupportedAuth(),
       openHistory: () async =>
           throw UnsupportedError('Piattaforma non ancora supportata'),
+      runGuard: _UnsupportedGuard(),
+      vault: PlatformSecretVault(),
     );
   }
 }
 
+class _UnsupportedGuard implements SyncRunGuard {
+  @override
+  Future<SyncRunLease?> tryAcquire(String pairId) async =>
+      throw UnsupportedError('Piattaforma non ancora supportata');
+}
+
 class _UnsupportedLocal implements LocalFolders {
+  @override
+  Future<UploadSource> openSource(
+    String treeUri,
+    String path,
+    FileVersion expected,
+  ) async => throw UnsupportedError('Piattaforma non ancora supportata');
   @override
   Future<String?> pickFolder() async =>
       throw UnsupportedError('Piattaforma non ancora supportata');

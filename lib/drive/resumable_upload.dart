@@ -1,13 +1,10 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Provides random access to stable content for a resumable transfer.
-abstract interface class UploadSource {
-  int get length;
-  Future<Uint8List> read(int offset, int length);
-}
+import '../sync/upload_source.dart';
+
+export '../sync/upload_source.dart';
 
 /// Implementations must store sessions securely and associate them with both
 /// the source fingerprint and the destination, not just the path.

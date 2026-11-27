@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 
 import 'drive_folder_browser.dart';
 import '../platform/platform_services.dart';
+import '../config/google_client_id.dart';
 
 class DriveSelection {
   const DriveSelection({required this.folder, required this.accountId});
@@ -34,13 +35,47 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
     super.dispose();
   }
 
+  Future<String?> _configureClient() async {
+    final current = await GoogleClientId.load();
+    if (!mounted) return null;
+    final controller = TextEditingController(text: current ?? '');
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Configurazione Google'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'ID client OAuth web pubblico',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Salva'),
+          ),
+        ],
+      ),
+    );
+    if (value != null) await GoogleClientId.save(value);
+    return value;
+  }
+
   Future<void> _connect() async {
-    const clientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      var clientId = await GoogleClientId.load();
+      if (clientId == null || clientId.isEmpty) {
+        clientId = await _configureClient();
+        if (clientId == null) return;
+      }
       final email = await _signIn.signIn(webClientId: clientId);
       if (!mounted) return;
       setState(() => _email = email);
@@ -142,6 +177,28 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
               ),
             ),
           ],
+          if (_email == null)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      try {
+                        if (await _configureClient() != null && mounted) {
+                          setState(
+                            () => _error =
+                                'ID salvato. Se avevi già tentato l’accesso, riavvia l’app.',
+                          );
+                        }
+                      } catch (error) {
+                        if (mounted) {
+                          setState(
+                            () => _error = 'Configurazione non valida: $error',
+                          );
+                        }
+                      }
+                    },
+              child: const Text('Configura ID Google'),
+            ),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) Text(_error!),
         ],

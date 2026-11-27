@@ -1,17 +1,17 @@
 # DriveSync
 
-> **Prototipo incompleto.** Non sincronizza ancora file. Non usare con dati reali fino al completamento e alla verifica delle funzioni di sincronizzazione.
+> **Prototipo incompleto.** Consente una prova manuale di caricamento di un singolo file nuovo. Non è ancora una sincronizzazione completa e non è stato verificato con Drive reale. Usare solo cartelle e file di prova.
 
-DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Il progetto include i progetti Android e iOS generati, un selettore Android con permesso persistente e una scansione locale sperimentale in sola lettura, una schermata per consultare le cartelle Drive, il modello delle coppie, un motore di confronto e test con archivi simulati. Le coppie e le preferenze di rete sono salvate sul dispositivo. È disponibile un'anteprima sperimentale in sola lettura; la sincronizzazione vera e propria non è ancora attiva.
+DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Include un selettore Android con permesso persistente, scansione locale, navigazione Drive, coppie configurabili, anteprima e una prova sperimentale di caricamento manuale. La sincronizzazione completa e periodica non è ancora attiva.
 
 ## Architettura
 
-- `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Lo storico SQLite transazionale è disponibile tramite un adattatore separato. Un blocco globale sperimentale serializza le esecuzioni, ma non è collegato ai trasferimenti e il recupero dopo un arresto è ancora da implementare. Il motore richiede archivi reali e verifiche di recupero prima di operare sui file.
+- `lib/sync`: pianificazione, contratti degli archivi e motore preliminare. Lo storico usa SQLite. La prova manuale usa un blocco Android valido solo nello stesso processo; il blocco SQLite persistente non è ancora collegato e richiede una procedura di recupero per la sincronizzazione futura.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
-- `lib/drive`: lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione e l'anteprima richiedono una configurazione OAuth personale e non sono ancora state verificate su un dispositivo. Le coppie sono associate all'account Google selezionato; quelle create prima di tale associazione richiedono di scegliere nuovamente la cartella Drive.
+- `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; file vuoti e download non sono ancora supportati. Il percorso reale con OAuth e Drive attende verifica su dispositivo.
 
-Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta o una VPN è negata per precauzione. Il monitor di rete è sperimentale e non è ancora collegato ai trasferimenti effettivi.
+Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. La prova interrompe la richiesta al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione va verificata sul dispositivo.
 
 ## Compatibilità delle dipendenze
 
@@ -32,9 +32,13 @@ La tabella indica il supporto dichiarato dalle librerie, non piattaforme già im
 1. Creare un progetto Google Cloud e abilitare Google Drive API.
 2. Configurare la schermata di consenso OAuth, aggiungere lo scope `https://www.googleapis.com/auth/drive` e, se l'app è in modalità test, aggiungere il proprio account tra gli utenti di test. Lo scope concede accesso completo a Drive ed è classificato da Google come limitato; la pubblicazione può richiedere verifiche aggiuntive.
 3. Creare un client OAuth Android con package `it.drivesync.drivesync` e impronta SHA-1 del certificato che firma l'APK. Il certificato di debug viene generato nell'ambiente di build; ottenere la sua impronta con `keytool -list -v -keystore <percorso-debug.keystore> -alias androiddebugkey` (la password predefinita del keystore di debug è `android`). Per un APK firmato diversamente serve registrare anche la relativa impronta.
-4. Creare anche un client OAuth di tipo applicazione web nello stesso progetto. Passare il suo ID pubblico alla build tramite `--dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`; non inserire secret o credenziali nel repository.
+4. Creare anche un client OAuth di tipo applicazione web nello stesso progetto. Inserire il suo **ID pubblico** nell'app quando richiesto, oppure passarlo alla build tramite `--dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`. Non inserire client secret, password o token nell'app, nel repository o in chat.
 
-La configurazione è preliminare: la compilazione con un client ID valido non abilita ancora la sincronizzazione e l'accesso interattivo va verificato su dispositivo.
+L'accesso interattivo e il primo caricamento vanno ancora verificati su dispositivo.
+
+## Primo caricamento di prova
+
+Usare una cartella locale dedicata con un piccolo file non vuoto e una cartella Drive di prova vuota. Disattivare i dati mobili sul telefono per questa prima verifica. Configurare OAuth come sopra, avviare l'app, aggiungere una coppia selezionando le due cartelle e scegliere «Dal telefono a Drive». Aprire l'anteprima, accedere con Google e scegliere «Carica / riprendi» accanto al file direttamente nella cartella locale selezionata. Tenere l'app aperta e il telefono attivo. Verificare su Google Drive nome e contenuto del file. L'app non sostituisce intenzionalmente file esistenti; una creazione contemporanea con lo stesso nome da un altro client può causare duplicati e viene segnalata. Il test non comprende sottocartelle, file vuoti, download, eliminazioni o attività in background.
 
 ## Analisi, test e build
 

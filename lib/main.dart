@@ -134,7 +134,7 @@ class _SettingsPageState extends State<SettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'DriveSync è in sviluppo. La sincronizzazione non è ancora disponibile.',
+              'Prototipo: è disponibile solo una prova manuale di caricamento di un file nuovo.',
             ),
             if (_error != null)
               Text(
