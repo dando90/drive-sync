@@ -40,6 +40,10 @@ L'adattatore `SqliteSyncHistory` sostituisce il precedente storico su `shared_pr
 
 È disponibile un blocco SQLite globale sperimentale per serializzare le esecuzioni, anche quando coppie diverse si sovrappongono. La migrazione dello schema dalla versione 1 alla 2 conserva lo storico; nove test mirati di concorrenza, blocco persistente, migrazione e storico passano. Il blocco non è ancora collegato a trasferimenti reali: dopo un arresto lascia intenzionalmente una traccia e **manca ancora una procedura sicura per verificare e recuperare un blocco abbandonato**. Non abilitarlo nei flussi reali prima del recupero e dei test end-to-end. La prossima build Android raggruppata dovrà includere queste modifiche.
 
+## Ultimo progresso: controlli Drive prima dell'upload
+
+Il componente `DriveLookup` risolve la radice dell'account, cerca tutti i file con lo stesso nome e verifica identità, cartella padre e metadati. I quattro test mirati passano; il componente non è ancora collegato all'interfaccia né autorizza scritture. Il primo upload reale, il recupero del blocco abbandonato e la verifica con Drive restano da implementare.
+
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.
