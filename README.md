@@ -2,14 +2,14 @@
 
 > **Prototipo incompleto.** Non sincronizza ancora file. Non usare con dati reali fino al completamento e alla verifica delle funzioni di sincronizzazione.
 
-DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Il progetto include i progetti Android e iOS generati, un selettore Android con permesso persistente e una scansione locale sperimentale in sola lettura, una schermata per consultare le cartelle Drive, il modello delle coppie, un motore di confronto e test con archivi simulati. Le coppie e le preferenze di rete sono salvate sul dispositivo, ma non avviano ancora la sincronizzazione.
+DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Il progetto include i progetti Android e iOS generati, un selettore Android con permesso persistente e una scansione locale sperimentale in sola lettura, una schermata per consultare le cartelle Drive, il modello delle coppie, un motore di confronto e test con archivi simulati. Le coppie e le preferenze di rete sono salvate sul dispositivo. È disponibile un'anteprima sperimentale in sola lettura; la sincronizzazione vera e propria non è ancora attiva.
 
 ## Architettura
 
 - `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Il motore richiede implementazioni concrete degli archivi e uno storico persistente prima di poter operare su file reali.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
-- `lib/drive`: autenticazione Google interattiva, lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione richiede una configurazione OAuth personale e non è ancora stata verificata su un dispositivo.
+- `lib/drive`: autenticazione Google interattiva, lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione e l'anteprima richiedono una configurazione OAuth personale e non sono ancora state verificate su un dispositivo. Le coppie sono associate all'account Google selezionato; quelle create prima di tale associazione richiedono di scegliere nuovamente la cartella Drive.
 
 Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta o una VPN è negata per precauzione. Il monitor di rete è sperimentale e non è ancora collegato ai trasferimenti effettivi.
 
@@ -33,7 +33,7 @@ Compose conserva il keystore di debug nel volume android_debug. Dopo la prima bu
 ## Lavoro ancora necessario
 
 - Completare la gestione dei permessi revocati e la pulizia dello storico delle coppie eliminate o riconfigurate.
-- Collegare e completare le scansioni ricorsive, gli archivi reali, i trasferimenti riprendibili e lo storico persistente; gestire e segnalare i documenti nativi Google.
+- Collegare e completare le scansioni ricorsive, gli archivi reali, i trasferimenti riprendibili e lo storico persistente; gestire le cartelle vuote e segnalare i documenti nativi Google.
 - Applicare le politiche di rete durante i trasferimenti, pianificare il lavoro periodico Android e mostrare avanzamento, errori e conflitti.
 - Verificare accesso Google, selezione cartelle e sincronizzazione su dispositivo reale; implementare e provare separatamente l'accesso ai file e il background su iOS/macOS.
 

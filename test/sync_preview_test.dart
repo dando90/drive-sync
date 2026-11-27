@@ -60,6 +60,60 @@ void main() {
       expect(result.unsupported, ['doc']);
     },
   );
+  test(
+    'treats a local file and Drive folder at the same path as a conflict',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => [StoredFile(path: 'item', version: version)],
+        driveScan: () async => const DriveInventoryResult(
+          files: [],
+          unsupported: [],
+          directories: ['item'],
+        ),
+        checksum: (_, __) async => 'unused',
+        history: History(),
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      expect(result.items.single.path, 'item');
+      expect(result.items.single.action, SyncAction.conflict);
+    },
+  );
+  test(
+    'treats a Drive file and populated local directory as a conflict',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => [
+          StoredFile(path: 'item/child', version: version),
+        ],
+        driveScan: () async => DriveInventoryResult(
+          files: [
+            DriveBinaryFile(
+              id: 'id',
+              path: 'item',
+              modifiedAt: DateTime.utc(2025),
+              size: 1,
+              sha256: 'b',
+            ),
+          ],
+          unsupported: const [],
+        ),
+        checksum: (_, __) async =>
+            throw StateError('should not download conflicting file'),
+        history: History(),
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(result.items.single.path, 'item');
+      expect(result.items.single.action, SyncAction.conflict);
+    },
+  );
   test('network denied during local scan prevents remote listing', () async {
     var allowed = true;
     var called = false;

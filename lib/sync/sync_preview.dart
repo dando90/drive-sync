@@ -55,31 +55,62 @@ class SyncPreview {
     }
     checkNetwork();
     final inventory = await driveScan();
-    final remote = <String, FileVersion>{};
+    final remoteEntries = <String, DriveBinaryFile>{};
     for (final path in inventory.unsupported) {
       _validatePath(path);
     }
     for (final file in inventory.files) {
       _validatePath(file.path);
-      checkNetwork();
-      if (remote.containsKey(file.path)) {
+      if (remoteEntries.containsKey(file.path)) {
         throw StateError('Percorso Drive duplicato: ${file.path}');
       }
+      remoteEntries[file.path] = file;
+    }
+    final unsupported = inventory.unsupported.toSet();
+    bool underAny(String path, Iterable<String> roots) =>
+        roots.any((entry) => path == entry || path.startsWith('$entry/'));
+    final localDirectories = <String>{};
+    for (final path in local.keys) {
+      final parts = path.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        localDirectories.add(parts.take(i).join('/'));
+      }
+    }
+    final conflicts = <String>{};
+    for (final directory in inventory.directories) {
+      _validatePath(directory);
+      if (local.containsKey(directory)) conflicts.add(directory);
+    }
+    for (final path in remoteEntries.keys) {
+      if (localDirectories.contains(path)) conflicts.add(path);
+    }
+    final roots = <String>[];
+    for (final path in conflicts.toList()..sort()) {
+      if (!underAny(path, unsupported) && !underAny(path, roots)) {
+        roots.add(path);
+      }
+    }
+    final remote = <String, FileVersion>{};
+    for (final file in remoteEntries.values) {
+      if (underAny(file.path, unsupported) || underAny(file.path, roots)) {
+        continue;
+      }
+      checkNetwork();
       final digest = await checksum(file, networkPermitted);
       remote[file.path] = FileVersion(
         fingerprint: digest,
         modifiedAt: file.modifiedAt,
       );
     }
-    final unsupported = inventory.unsupported.toSet();
-    bool excluded(String path) =>
-        unsupported.any((entry) => path == entry || path.startsWith('$entry/'));
-    final paths = {
-      ...previous.keys,
-      ...local.keys,
-      ...remote.keys,
-    }.where((p) => !excluded(p)).toList()..sort();
-    final items = <PreviewItem>[];
+    final paths =
+        {...previous.keys, ...local.keys, ...remote.keys}
+            .where((p) => !underAny(p, unsupported) && !underAny(p, roots))
+            .toList()
+          ..sort();
+    final items = <PreviewItem>[
+      for (final path in roots)
+        PreviewItem(path: path, action: SyncAction.conflict),
+    ];
     for (final path in paths) {
       final action = const SyncPlanner().decide(
         direction: direction,
@@ -91,6 +122,7 @@ class SyncPreview {
         items.add(PreviewItem(path: path, action: action));
       }
     }
+    items.sort((a, b) => a.path.compareTo(b.path));
     return SyncPreviewResult(
       items: List.unmodifiable(items),
       unsupported: List.unmodifiable(unsupported.toList()..sort()),

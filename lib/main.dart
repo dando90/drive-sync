@@ -8,6 +8,7 @@ import 'drive/drive_folder_browser.dart';
 import 'platform/local_folder_picker.dart';
 import 'platform/android_tree_scanner.dart';
 import 'sync/sync_planner.dart';
+import 'sync/sync_preview_page.dart';
 
 void main() => runApp(const DriveSyncApp());
 
@@ -16,23 +17,23 @@ class DriveSyncApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'DriveSync',
-        theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
-        home: const SettingsPage(),
-      );
+    title: 'DriveSync',
+    theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
+    home: const SettingsPage(),
+  );
 }
 
 String networkLabel(NetworkPolicy policy) => switch (policy) {
-      NetworkPolicy.wifiOnly => 'Solo Wi-Fi',
-      NetworkPolicy.mobile => 'Wi-Fi e dati mobili',
-      NetworkPolicy.roaming => 'Anche in roaming',
-    };
+  NetworkPolicy.wifiOnly => 'Solo Wi-Fi',
+  NetworkPolicy.mobile => 'Wi-Fi e dati mobili',
+  NetworkPolicy.roaming => 'Anche in roaming',
+};
 
 String directionLabel(SyncDirection direction) => switch (direction) {
-      SyncDirection.bidirectional => 'Bidirezionale',
-      SyncDirection.localToCloud => 'Dal telefono a Drive',
-      SyncDirection.cloudToLocal => 'Da Drive al telefono',
-    };
+  SyncDirection.bidirectional => 'Bidirezionale',
+  SyncDirection.localToCloud => 'Dal telefono a Drive',
+  SyncDirection.cloudToLocal => 'Da Drive al telefono',
+};
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -56,39 +57,47 @@ class _SettingsPageState extends State<SettingsPage> {
       final settings = await _repository.load();
       if (mounted) setState(() => _settings = settings);
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Errore caricamento configurazione: $error');
+      }
     }
   }
 
   Future<void> _save(SyncSettings settings) async {
     try {
       await _repository.save(settings);
-      if (mounted)
+      if (mounted) {
         setState(() {
           _settings = settings;
           _error = null;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Errore salvataggio configurazione: $error');
+      }
     }
   }
 
   Future<void> _add() async {
-    final pair = await Navigator.of(context).push<FolderPair>(
-      MaterialPageRoute(builder: (_) => const PairEditor()),
-    );
+    final pair = await Navigator.of(
+      context,
+    ).push<FolderPair>(MaterialPageRoute(builder: (_) => const PairEditor()));
     if (!mounted || pair == null || _settings == null) return;
-    if (_settings!.pairs.any((p) =>
-        p.localTreeUri == pair.localTreeUri &&
-        p.driveFolderId == pair.driveFolderId)) {
+    if (_settings!.pairs.any(
+      (p) =>
+          p.localTreeUri == pair.localTreeUri &&
+          p.driveFolderId == pair.driveFolderId,
+    )) {
       setState(() => _error = 'Questa coppia è già presente');
       return;
     }
-    await _save(SyncSettings(
+    await _save(
+      SyncSettings(
         defaultNetwork: _settings!.defaultNetwork,
-        pairs: [..._settings!.pairs, pair]));
+        pairs: [..._settings!.pairs, pair],
+      ),
+    );
   }
 
   Future<void> _edit(FolderPair original) async {
@@ -96,18 +105,23 @@ class _SettingsPageState extends State<SettingsPage> {
       MaterialPageRoute(builder: (_) => PairEditor(initial: original)),
     );
     if (!mounted || updated == null || _settings == null) return;
-    if (_settings!.pairs.any((p) =>
-        p.id != original.id &&
-        p.localTreeUri == updated.localTreeUri &&
-        p.driveFolderId == updated.driveFolderId)) {
+    if (_settings!.pairs.any(
+      (p) =>
+          p.id != original.id &&
+          p.localTreeUri == updated.localTreeUri &&
+          p.driveFolderId == updated.driveFolderId,
+    )) {
       setState(() => _error = 'Questa coppia è già presente');
       return;
     }
-    await _save(SyncSettings(
+    await _save(
+      SyncSettings(
         defaultNetwork: _settings!.defaultNetwork,
         pairs: _settings!.pairs
             .map((p) => p.id == original.id ? updated : p)
-            .toList()));
+            .toList(),
+      ),
+    );
   }
 
   @override
@@ -117,55 +131,93 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(title: const Text('DriveSync')),
       body: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text(
-              'DriveSync è in sviluppo. La sincronizzazione non è ancora disponibile.'),
-          if (_error != null)
-            Text(_error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          if (settings != null) ...[
-            DropdownButton<NetworkPolicy>(
-              value: settings.defaultNetwork,
-              items: NetworkPolicy.values
-                  .map((v) =>
-                      DropdownMenuItem(value: v, child: Text(networkLabel(v))))
-                  .toList(),
-              onChanged: (value) {
-                if (value != null)
-                  _save(SyncSettings(
-                      defaultNetwork: value, pairs: settings.pairs));
-              },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'DriveSync è in sviluppo. La sincronizzazione non è ancora disponibile.',
             ),
-            FilledButton.icon(
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (settings != null) ...[
+              DropdownButton<NetworkPolicy>(
+                value: settings.defaultNetwork,
+                items: NetworkPolicy.values
+                    .map(
+                      (v) => DropdownMenuItem(
+                        value: v,
+                        child: Text(networkLabel(v)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    _save(
+                      SyncSettings(
+                        defaultNetwork: value,
+                        pairs: settings.pairs,
+                      ),
+                    );
+                  }
+                },
+              ),
+              FilledButton.icon(
                 onPressed: _add,
                 icon: const Icon(Icons.add),
-                label: const Text('Aggiungi coppia')),
-            Expanded(
+                label: const Text('Aggiungi coppia'),
+              ),
+              Expanded(
                 child: ListView.builder(
-              itemCount: settings.pairs.length,
-              itemBuilder: (context, index) {
-                final pair = settings.pairs[index];
-                return ListTile(
-                  title: Text(directionLabel(pair.direction)),
-                  onTap: () => _edit(pair),
-                  subtitle: Text(
-                      '${pair.localTreeUri}\nDrive: ${pair.driveFolderId}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}'),
-                  isThreeLine: true,
-                  trailing: IconButton(
-                    tooltip: 'Rimuovi coppia',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _save(SyncSettings(
-                        defaultNetwork: settings.defaultNetwork,
-                        pairs: settings.pairs
-                            .where((p) => p.id != pair.id)
-                            .toList())),
-                  ),
-                );
-              },
-            )),
-          ] else if (_error == null)
-            const CircularProgressIndicator(),
-        ]),
+                  itemCount: settings.pairs.length,
+                  itemBuilder: (context, index) {
+                    final pair = settings.pairs[index];
+                    return ListTile(
+                      title: Text(directionLabel(pair.direction)),
+                      onTap: () => _edit(pair),
+                      subtitle: Text(
+                        '${pair.localTreeUri}\nDrive: ${pair.driveFolderId}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Anteprima sincronizzazione',
+                            icon: const Icon(Icons.preview_outlined),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SyncPreviewPage(
+                                  pair: pair,
+                                  defaultNetwork: settings.defaultNetwork,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Rimuovi coppia',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _save(
+                              SyncSettings(
+                                defaultNetwork: settings.defaultNetwork,
+                                pairs: settings.pairs
+                                    .where((p) => p.id != pair.id)
+                                    .toList(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ] else if (_error == null)
+              const CircularProgressIndicator(),
+          ],
+        ),
       ),
     );
   }
@@ -181,6 +233,7 @@ class PairEditor extends StatefulWidget {
 class _PairEditorState extends State<PairEditor> {
   String? _local;
   DriveFolder? _drive;
+  String? _driveAccountId;
   SyncDirection _direction = SyncDirection.bidirectional;
   NetworkPolicy? _network;
   String? _error;
@@ -193,8 +246,11 @@ class _PairEditorState extends State<PairEditor> {
     final initial = widget.initial;
     if (initial != null) {
       _local = initial.localTreeUri;
-      _drive =
-          DriveFolder(id: initial.driveFolderId, name: initial.driveFolderId);
+      _drive = DriveFolder(
+        id: initial.driveFolderId,
+        name: initial.driveFolderId,
+      );
+      _driveAccountId = initial.driveAccountId;
       _direction = initial.direction;
       _network = initial.networkPolicy;
     }
@@ -203,14 +259,16 @@ class _PairEditorState extends State<PairEditor> {
   Future<void> _pickLocal() async {
     try {
       final local = await LocalFolderPicker().pick();
-      if (mounted && local != null)
+      if (mounted && local != null) {
         setState(() {
           _local = local;
           _scannedFiles = null;
         });
+      }
     } on PlatformException catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = error.message ?? 'Selezione non riuscita');
+      }
     } on UnsupportedError catch (error) {
       if (mounted) setState(() => _error = error.message);
     }
@@ -235,73 +293,100 @@ class _PairEditorState extends State<PairEditor> {
   }
 
   Future<void> _pickDrive() async {
-    final drive = await Navigator.of(context).push<DriveFolder>(
-        MaterialPageRoute(builder: (_) => const DriveBrowserPage()));
-    if (mounted && drive != null) setState(() => _drive = drive);
+    final selection = await Navigator.of(context).push<DriveSelection>(
+      MaterialPageRoute(builder: (_) => const DriveBrowserPage()),
+    );
+    if (mounted && selection != null) {
+      setState(() {
+        _drive = selection.folder;
+        _driveAccountId = selection.accountId;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-            title: Text(
-                widget.initial == null ? 'Nuova coppia' : 'Modifica coppia')),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
+    appBar: AppBar(
+      title: Text(widget.initial == null ? 'Nuova coppia' : 'Modifica coppia'),
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Configurazione sperimentale: i file non vengono ancora sincronizzati.',
+        ),
+        TextButton(
+          onPressed: _pickLocal,
+          child: const Text('Seleziona cartella locale'),
+        ),
+        if (_local != null) ...[
+          Text(_local!),
+          TextButton(
+            onPressed: _scanning ? null : _scanLocal,
+            child: const Text('Verifica scansione locale (sola lettura)'),
+          ),
+          if (_scanning) const LinearProgressIndicator(),
+          if (_scannedFiles != null) Text('File trovati: $_scannedFiles'),
+        ],
+        TextButton(
+          onPressed: _pickDrive,
+          child: const Text('Seleziona cartella Drive'),
+        ),
+        if (_drive != null) Text(_drive!.name),
+        if (_drive != null && _driveAccountId == null)
           const Text(
-              'Configurazione sperimentale: i file non vengono ancora sincronizzati.'),
-          TextButton(
-              onPressed: _pickLocal,
-              child: const Text('Seleziona cartella locale')),
-          if (_local != null) ...[
-            Text(_local!),
-            TextButton(
-                onPressed: _scanning ? null : _scanLocal,
-                child: const Text('Verifica scansione locale (sola lettura)')),
-            if (_scanning) const LinearProgressIndicator(),
-            if (_scannedFiles != null) Text('File trovati: $_scannedFiles'),
+            'Seleziona nuovamente la cartella per associare l’account Google.',
+          ),
+        DropdownButton<SyncDirection>(
+          value: _direction,
+          items: SyncDirection.values
+              .map(
+                (v) =>
+                    DropdownMenuItem(value: v, child: Text(directionLabel(v))),
+              )
+              .toList(),
+          onChanged: (value) {
+            if (value != null) setState(() => _direction = value);
+          },
+        ),
+        DropdownButton<NetworkPolicy?>(
+          value: _network,
+          hint: const Text('Usa impostazione generale'),
+          items: [
+            const DropdownMenuItem(
+              value: null,
+              child: Text('Usa impostazione generale'),
+            ),
+            ...NetworkPolicy.values.map(
+              (v) => DropdownMenuItem(value: v, child: Text(networkLabel(v))),
+            ),
           ],
-          TextButton(
-              onPressed: _pickDrive,
-              child: const Text('Seleziona cartella Drive')),
-          if (_drive != null) Text(_drive!.name),
-          DropdownButton<SyncDirection>(
-            value: _direction,
-            items: SyncDirection.values
-                .map((v) =>
-                    DropdownMenuItem(value: v, child: Text(directionLabel(v))))
-                .toList(),
-            onChanged: (value) {
-              if (value != null) setState(() => _direction = value);
-            },
-          ),
-          DropdownButton<NetworkPolicy?>(
-            value: _network,
-            hint: const Text('Usa impostazione generale'),
-            items: [
-              const DropdownMenuItem(
-                  value: null, child: Text('Usa impostazione generale')),
-              ...NetworkPolicy.values.map((v) =>
-                  DropdownMenuItem(value: v, child: Text(networkLabel(v)))),
-            ],
-            onChanged: (value) => setState(() => _network = value),
-          ),
-          if (_error != null) Text(_error!),
-          FilledButton(
-            onPressed: _local == null || _drive == null
-                ? null
-                : () => Navigator.of(context).pop(FolderPair(
-                      id: widget.initial != null &&
-                              widget.initial!.localTreeUri == _local &&
-                              widget.initial!.driveFolderId == _drive!.id &&
-                              widget.initial!.direction == _direction
-                          ? widget.initial!.id
-                          : DateTime.now().microsecondsSinceEpoch.toString(),
-                      localTreeUri: _local!,
-                      driveFolderId: _drive!.id,
-                      direction: _direction,
-                      networkPolicy: _network,
-                    )),
-            child: const Text('Salva coppia'),
-          ),
-        ]),
-      );
+          onChanged: (value) => setState(() => _network = value),
+        ),
+        if (_error != null) Text(_error!),
+        FilledButton(
+          onPressed: _local == null || _drive == null || _driveAccountId == null
+              ? null
+              : () => Navigator.of(context).pop(
+                  FolderPair(
+                    id:
+                        widget.initial != null &&
+                            widget.initial!.localTreeUri == _local &&
+                            widget.initial!.driveFolderId == _drive!.id &&
+                            widget.initial!.driveAccountId == _driveAccountId &&
+                            widget.initial!.direction == _direction
+                        ? widget.initial!.id
+                        : DateTime.now().microsecondsSinceEpoch.toString(),
+                    localTreeUri: _local!,
+                    driveFolderId: _drive!.id,
+                    driveAccountId: _driveAccountId,
+                    direction: _direction,
+                    networkPolicy: _network,
+                  ),
+                ),
+          child: const Text('Salva coppia'),
+        ),
+      ],
+    ),
+  );
 }

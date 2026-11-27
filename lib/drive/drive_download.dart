@@ -29,8 +29,9 @@ class DriveDownload {
       throw const FormatException('Metadati download non validi');
     }
     final offset = await stage.length();
-    if (offset < 0 || offset > expectedSize)
+    if (offset < 0 || offset > expectedSize) {
       throw StateError('File temporaneo non valido');
+    }
     if (offset == expectedSize && expectedSize > 0) {
       await stage.verifyAndCommit(
           length: expectedSize, sha256: sha256.toLowerCase());
@@ -62,8 +63,9 @@ class DriveDownload {
     var received = offset;
     await for (final chunk in response.stream) {
       if (!networkPermitted()) throw StateError('Rete non consentita');
-      if (received + chunk.length > expectedSize)
+      if (received + chunk.length > expectedSize) {
         throw StateError('Dimensione download inattesa');
+      }
       await stage.append(Uint8List.fromList(chunk));
       received += chunk.length;
     }

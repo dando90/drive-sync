@@ -8,6 +8,7 @@ class FolderPair {
     required this.localTreeUri,
     required this.driveFolderId,
     required this.direction,
+    this.driveAccountId,
     this.networkPolicy,
   });
 
@@ -15,23 +16,31 @@ class FolderPair {
   final String localTreeUri;
   final String driveFolderId;
   final SyncDirection direction;
+  final String? driveAccountId;
   final NetworkPolicy? networkPolicy;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'localTreeUri': localTreeUri,
-        'driveFolderId': driveFolderId,
-        'direction': direction.name,
-        'networkPolicy': networkPolicy?.name,
-      };
+    'id': id,
+    'localTreeUri': localTreeUri,
+    'driveFolderId': driveFolderId,
+    'direction': direction.name,
+    'driveAccountId': driveAccountId,
+    'networkPolicy': networkPolicy?.name,
+  };
 
   factory FolderPair.fromJson(Map<String, dynamic> json) {
     String requiredText(String key) {
       final value = json[key];
-      if (value is! String || value.isEmpty) throw FormatException('Campo non valido: $key');
+      if (value is! String || value.isEmpty) {
+        throw FormatException('Campo non valido: $key');
+      }
       return value;
     }
 
+    final account = json['driveAccountId'];
+    if (account != null && (account is! String || account.isEmpty)) {
+      throw const FormatException('Account Drive non valido');
+    }
     final policyName = json['networkPolicy'];
     if (policyName != null && policyName is! String) {
       throw const FormatException('Politica di rete non valida');
@@ -42,7 +51,10 @@ class FolderPair {
         localTreeUri: requiredText('localTreeUri'),
         driveFolderId: requiredText('driveFolderId'),
         direction: SyncDirection.values.byName(requiredText('direction')),
-        networkPolicy: policyName == null ? null : NetworkPolicy.values.byName(policyName),
+        driveAccountId: account as String?,
+        networkPolicy: policyName == null
+            ? null
+            : NetworkPolicy.values.byName(policyName),
       );
     } on ArgumentError {
       throw const FormatException('Direzione o politica di rete sconosciuta');
@@ -56,25 +68,35 @@ class SyncSettings {
   final List<FolderPair> pairs;
 
   Map<String, Object?> toJson() => {
-        'version': 1,
-        'defaultNetwork': defaultNetwork.name,
-        'pairs': pairs.map((pair) => pair.toJson()).toList(),
-      };
+    'version': 1,
+    'defaultNetwork': defaultNetwork.name,
+    'pairs': pairs.map((pair) => pair.toJson()).toList(),
+  };
 
   factory SyncSettings.fromJson(Map<String, dynamic> json) {
-    if (json['version'] != 1 || json['defaultNetwork'] is! String || json['pairs'] is! List) {
-      throw const FormatException('Configurazione non valida o versione non supportata');
+    if (json['version'] != 1 ||
+        json['defaultNetwork'] is! String ||
+        json['pairs'] is! List) {
+      throw const FormatException(
+        'Configurazione non valida o versione non supportata',
+      );
     }
     try {
-      final pairs = (json['pairs'] as List).map((entry) {
-        if (entry is! Map<String, dynamic>) throw const FormatException('Coppia non valida');
-        return FolderPair.fromJson(entry);
-      }).toList(growable: false);
+      final pairs = (json['pairs'] as List)
+          .map((entry) {
+            if (entry is! Map<String, dynamic>) {
+              throw const FormatException('Coppia non valida');
+            }
+            return FolderPair.fromJson(entry);
+          })
+          .toList(growable: false);
       if (pairs.map((pair) => pair.id).toSet().length != pairs.length) {
         throw const FormatException('Identificativo coppia duplicato');
       }
       return SyncSettings(
-        defaultNetwork: NetworkPolicy.values.byName(json['defaultNetwork'] as String),
+        defaultNetwork: NetworkPolicy.values.byName(
+          json['defaultNetwork'] as String,
+        ),
         pairs: pairs,
       );
     } on ArgumentError {

@@ -8,14 +8,30 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  setUp(() => SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty());
+  setUp(
+    () => SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty(),
+  );
   tearDown(() => SharedPreferencesAsyncPlatform.instance = null);
 
-  testWidgets('changing direction gives the pair a fresh baseline identity', (tester) async {
+  testWidgets('changing direction gives the pair a fresh baseline identity', (
+    tester,
+  ) async {
     final repository = SettingsRepository();
-    await repository.save(const SyncSettings(defaultNetwork: NetworkPolicy.wifiOnly, pairs: [
-      FolderPair(id: 'old-id', localTreeUri: 'content://tree/local', driveFolderId: 'drive-id', direction: SyncDirection.bidirectional),
-    ]));
+    await repository.save(
+      const SyncSettings(
+        defaultNetwork: NetworkPolicy.wifiOnly,
+        pairs: [
+          FolderPair(
+            id: 'old-id',
+            localTreeUri: 'content://tree/local',
+            driveFolderId: 'drive-id',
+            driveAccountId: 'account-id',
+            direction: SyncDirection.bidirectional,
+          ),
+        ],
+      ),
+    );
     await tester.pumpWidget(const DriveSyncApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bidirezionale'));
