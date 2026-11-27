@@ -1,6 +1,6 @@
 # DriveSync
 
-> **Prototipo incompleto.** Consente una prova manuale di caricamento di un singolo file nuovo. Non è ancora una sincronizzazione completa e non è stato verificato con Drive reale. Usare solo cartelle e file di prova.
+> **Prototipo incompleto.** Consente una prova manuale di caricamento di un singolo file nuovo. L'utente riferisce un caricamento riuscito su Drive e un'anteprima successiva corretta. La sincronizzazione completa non è ancora disponibile: usare solo cartelle e file di prova.
 
 DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Include un selettore Android con permesso persistente, scansione locale, navigazione Drive, coppie configurabili, anteprima e una prova sperimentale di caricamento manuale. La sincronizzazione completa e periodica non è ancora attiva.
 
@@ -9,7 +9,7 @@ DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Andro
 - `lib/sync`: pianificazione, contratti degli archivi e motore preliminare. Lo storico usa SQLite. La prova manuale usa un blocco Android valido solo nello stesso processo; il blocco SQLite persistente non è ancora collegato e richiede una procedura di recupero per la sincronizzazione futura.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
-- `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; file vuoti e download non sono ancora supportati. Il percorso reale con OAuth e Drive attende verifica su dispositivo.
+- `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; file vuoti e download non sono ancora supportati. Un primo caricamento con OAuth e Drive è stato verificato dall'utente su dispositivo.
 
 Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. La prova interrompe la richiesta al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione va verificata sul dispositivo.
 
@@ -29,11 +29,11 @@ La tabella indica il supporto dichiarato dalle librerie, non piattaforme già im
 
 ## Configurazione Google Cloud
 
-Seguire la [guida Google Cloud e OAuth](docs/GOOGLE_CLOUD_SETUP.md), che distingue lo stato noto dai passaggi manuali e riporta i collegamenti diretti alla console e alla documentazione ufficiale. L'app richiede accesso Drive ampio; l'accesso interattivo e il primo caricamento vanno ancora verificati su dispositivo.
+Seguire la [guida Google Cloud e OAuth](docs/GOOGLE_CLOUD_SETUP.md), che distingue lo stato noto dai passaggi manuali e riporta i collegamenti diretti alla console e alla documentazione ufficiale. L'app richiede accesso Drive ampio; accesso interattivo e primo caricamento sono stati provati dall'utente sul dispositivo.
 
 ## Primo caricamento di prova
 
-Usare una cartella locale dedicata con un piccolo file non vuoto e una cartella Drive di prova vuota. Disattivare i dati mobili sul telefono per questa prima verifica. Configurare OAuth come sopra, avviare l'app, aggiungere una coppia selezionando le due cartelle e scegliere «Dal telefono a Drive». Aprire l'anteprima, accedere con Google e scegliere «Carica / riprendi» accanto al file direttamente nella cartella locale selezionata. Tenere l'app aperta e il telefono attivo. Verificare su Google Drive nome e contenuto del file. L'app non sostituisce intenzionalmente file esistenti; una creazione contemporanea con lo stesso nome da un altro client può causare duplicati e viene segnalata. Il test non comprende sottocartelle, file vuoti, download, eliminazioni o attività in background.
+Usare una cartella locale dedicata con un piccolo file non vuoto e una cartella Drive di prova vuota. Disattivare i dati mobili sul telefono per questa prima verifica. Configurare OAuth come sopra, avviare l'app, aggiungere una coppia selezionando le due cartelle e scegliere «Dal telefono a Drive» o «Bidirezionale». Aprire l'anteprima, accedere con Google e scegliere «Carica / riprendi» accanto al file direttamente nella cartella locale selezionata. Tenere l'app aperta e il telefono attivo. Verificare su Google Drive nome e contenuto del file. L'app non sostituisce intenzionalmente file esistenti; una creazione contemporanea con lo stesso nome da un altro client può causare duplicati e viene segnalata. Il test non comprende sottocartelle, file vuoti, download, eliminazioni o attività in background. La scelta «Bidirezionale» non abilita ancora la sincronizzazione completa in entrambe le direzioni.
 
 ## Analisi, test e build
 

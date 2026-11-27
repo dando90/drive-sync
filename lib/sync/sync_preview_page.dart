@@ -254,6 +254,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         const Text(
           'Prova manuale: puoi caricare o riprendere un singolo file non vuoto nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
         ),
+        const Text(
+          'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',
+        ),
         const SizedBox(height: 8),
         const Text(
           'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
@@ -279,7 +282,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           for (final item in _result!.items)
             ListTile(
               title: Text(item.path),
-              subtitle: Text(_label(item.action)),
+              subtitle: Text(
+                item.action == SyncAction.upload &&
+                        !item.newRemoteFile &&
+                        item.path.contains('/')
+                    ? '${_label(item.action)} — caricamento in sottocartelle non ancora disponibile'
+                    : _label(item.action),
+              ),
               trailing: item.newRemoteFile
                   ? TextButton(
                       onPressed: _allowed && !_busy

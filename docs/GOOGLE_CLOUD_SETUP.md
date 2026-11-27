@@ -10,9 +10,9 @@ Per la prova non è necessario attivare la prova Cloud da 300 USD né scegliere 
 
 ### Stato noto
 
-- **Completato nel progetto locale:** l'app richiede lo scope Drive, dispone di un campo per l'ID OAuth web pubblico e la build debug sperimentale è stata prodotta con Docker. Il funzionamento con Drive reale non è ancora verificato.
+- **Completato e verificato dall'utente:** l'accesso, l'anteprima e il caricamento manuale di un file hanno funzionato con Drive reale; l'anteprima successiva mostrava correttamente solo i due file rimanenti. L'app richiede lo scope Drive, dispone di un campo per l'ID OAuth web pubblico e la build debug sperimentale è stata prodotta con Docker.
 - **Comunicati come completati nell'allegato:** progetto Google Cloud creato e Drive API abilitata. Non sono stati verificati direttamente in console; selezionare il progetto esistente, senza crearne un altro.
-- **Da confermare o eseguire manualmente:** configurazione del consenso, utente di test, scope dichiarato, client OAuth Android e web, ID web nell'app e prova di accesso e caricamento sul telefono. La compilazione dell'APK è stata eseguita; l'installazione di questa versione e la prova reale restano da confermare.
+- **Da verificare ulteriormente:** i dettagli della configurazione Cloud non sono stati verificati direttamente in console. Restano da provare il caricamento dalla coppia bidirezionale e l'eventuale recupero dell'accesso senza selezione dell'account con la nuova build.
 
 ## 2. Selezionare il progetto Google Cloud
 
@@ -139,9 +139,8 @@ La gestione completa di revoca, cambio account, limiti API e rinnovo per le atti
 - [ ] Confermare client Android con package e SHA-1 corretti.
 - [ ] Confermare client Web e configurare il suo ID pubblico.
 - [x] Compilare l'APK debug sperimentale nel container.
-- [ ] Installare questa versione dell'APK sul telefono.
-- [ ] Accedere con l'account di test e concedere lo scope Drive.
-- [ ] Selezionare cartelle di prova, calcolare l'anteprima e caricare un solo file nuovo non vuoto; verificare nome e contenuto su Drive seguendo il [README](../README.md#primo-caricamento-di-prova).
+- [x] L'utente ha installato l'APK precedente, effettuato l'accesso e caricato un file; l'anteprima successiva ha mostrato i due rimanenti.
+- [ ] Installare la nuova build e provare il caricamento da una coppia bidirezionale seguendo il [README](../README.md#primo-caricamento-di-prova); verificare su Drive nome e contenuto.
 - [ ] In futuro, quando implementati, verificare download, modifica ed eliminazione di file di prova, sincronizzazione incrementale, backoff e conflitti. La Changes API non è attualmente integrata: la scelta del meccanismo rimane da valutare.
 - [ ] Verificare riavvio, uscita, cambio account, revoca e riautorizzazione.
 - [ ] Eseguire analisi statica e test secondo le istruzioni del repository. Aggiornare la documentazione e lo stato del progetto con risultati effettivi, non presunti.

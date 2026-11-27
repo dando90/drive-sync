@@ -139,7 +139,7 @@ class SyncPreview {
           local[path] != null &&
           previous[path] == null &&
           !path.contains('/') &&
-          direction == SyncDirection.localToCloud;
+          direction != SyncDirection.cloudToLocal;
       if (action != SyncAction.none || candidate) {
         items.add(
           PreviewItem(path: path, action: action, newRemoteFile: candidate),

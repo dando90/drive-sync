@@ -21,6 +21,24 @@ class History implements SyncHistory {
 
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test('offers a first upload for a bidirectional root file', () async {
+    final preview = SyncPreview(
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: 'a', version: version)],
+      ),
+      driveScan: () async =>
+          const DriveInventoryResult(files: [], unsupported: []),
+      checksum: (_, __) async => 'unused',
+      history: History(),
+    );
+    final result = await preview.inspect(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    expect(result.items.single.action, SyncAction.upload);
+    expect(result.items.single.newRemoteFile, isTrue);
+  });
   test(
     'offers a retry for an untracked root file already present on Drive',
     () async {
@@ -70,6 +88,7 @@ void main() {
     );
     expect(result.items.single.path, 'folder/a');
     expect(result.items.single.action, SyncAction.upload);
+    expect(result.items.single.newRemoteFile, isFalse);
     expect(history.saved, isFalse);
   });
   test(

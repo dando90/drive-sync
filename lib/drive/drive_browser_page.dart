@@ -65,7 +65,7 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
     return value;
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect({bool changeAccount = false}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -75,6 +75,10 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
       if (clientId == null || clientId.isEmpty) {
         clientId = await _configureClient();
         if (clientId == null) return;
+      }
+      if (changeAccount) {
+        await _signIn.signIn(webClientId: clientId);
+        await _signIn.signOut();
       }
       final email = await _signIn.signIn(webClientId: clientId);
       if (!mounted) return;
@@ -124,7 +128,7 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
           ),
           if (_email == null)
             FilledButton(
-              onPressed: _busy ? null : _connect,
+              onPressed: _busy ? null : () => _connect(),
               child: const Text('Accedi con Google'),
             )
           else ...[
@@ -177,6 +181,11 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
               ),
             ),
           ],
+          if (_email == null)
+            TextButton(
+              onPressed: _busy ? null : () => _connect(changeAccount: true),
+              child: const Text('Usa un altro account'),
+            ),
           if (_email == null)
             TextButton(
               onPressed: _busy

@@ -6,7 +6,7 @@ import '../ports/drive_auth.dart';
 class DriveSignIn implements DriveAuth {
   static const scopes = ['https://www.googleapis.com/auth/drive'];
   static bool _initialized = false;
-  GoogleSignInAccount? _account;
+  static GoogleSignInAccount? _account;
   @override
   String? get accountId => _account?.id;
 
@@ -19,8 +19,12 @@ class DriveSignIn implements DriveAuth {
       await GoogleSignIn.instance.initialize(serverClientId: webClientId);
       _initialized = true;
     }
-    final account = await GoogleSignIn.instance.authenticate();
-    await account.authorizationClient.authorizeScopes(scopes);
+    final account =
+        _account ??
+        await GoogleSignIn.instance.attemptLightweightAuthentication() ??
+        await GoogleSignIn.instance.authenticate();
+    await account.authorizationClient.authorizationForScopes(scopes) ??
+        await account.authorizationClient.authorizeScopes(scopes);
     _account = account;
     return account.email;
   }
