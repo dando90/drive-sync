@@ -7,18 +7,30 @@ import 'sync_planner.dart';
 class NetworkGate {
   NetworkGate(Stream<NetworkKind> states) {
     _subscription = states.listen(
-      (state) => _current = state,
-      onError: (_) => _current = NetworkKind.unknown,
-      onDone: () => _current = NetworkKind.unknown,
+      _setCurrent,
+      onError: (_) => _setCurrent(NetworkKind.unknown),
+      onDone: () => _setCurrent(NetworkKind.unknown),
     );
   }
   NetworkKind _current = NetworkKind.unknown;
+  final _changes = StreamController<NetworkKind>.broadcast(sync: true);
   late final StreamSubscription<NetworkKind> _subscription;
   NetworkKind get current => _current;
+
+  /// Emits synchronously after the state changes, including loss of monitoring.
+  Stream<NetworkKind> get changes => _changes.stream;
+
+  void _setCurrent(NetworkKind state) {
+    if (state == _current) return;
+    _current = state;
+    _changes.add(state);
+  }
+
   bool allows(NetworkPolicy global, NetworkPolicy? pair) =>
       networkAllowed(effectivePolicy(global, pair), _current);
   Future<void> dispose() async {
-    _current = NetworkKind.unknown;
+    _setCurrent(NetworkKind.unknown);
     await _subscription.cancel();
+    await _changes.close();
   }
 }

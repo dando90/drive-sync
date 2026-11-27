@@ -30,4 +30,25 @@ void main() {
     await events.close();
     await gate.dispose();
   });
+  test('observers see changes and monitoring failure synchronously', () async {
+    final events = StreamController<NetworkKind>(sync: true);
+    final gate = NetworkGate(events.stream);
+    final observed = <NetworkKind>[];
+    final subscription = gate.changes.listen((state) {
+      expect(gate.current, state);
+      observed.add(state);
+    });
+    events.add(NetworkKind.wifi);
+    events.add(NetworkKind.wifi);
+    events.add(NetworkKind.mobile);
+    events.addError(StateError('monitor lost'));
+    expect(observed, [
+      NetworkKind.wifi,
+      NetworkKind.mobile,
+      NetworkKind.unknown,
+    ]);
+    await events.close();
+    await gate.dispose();
+    await subscription.cancel();
+  });
 }
