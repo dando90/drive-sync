@@ -44,6 +44,10 @@ L'adattatore `SqliteSyncHistory` sostituisce il precedente storico su `shared_pr
 
 Il componente `DriveLookup` risolve la radice dell'account, cerca tutti i file con lo stesso nome e verifica identità, cartella padre e metadati. I quattro test mirati passano; il componente non è ancora collegato all'interfaccia né autorizza scritture. Il primo upload reale, il recupero del blocco abbandonato e la verifica con Drive restano da implementare.
 
+## Ultimo progresso: coordinamento del primo upload
+
+Il coordinatore sperimentale per caricare un file nuovo verifica identità, collisioni, contenuto e storico; sette test mirati e analisi mirata sono passati, inclusi recupero dopo risposta persa e collisione durante il trasferimento. Il flusso non è ancora collegato all'interfaccia né verificato con Drive reale. Una collisione concorrente può creare un duplicato prima di essere rilevata: non viene aggiornata la cronologia. Restano da risolvere il recupero del blocco abbandonato, le richieste in corso durante cambi rete e i test su dispositivo.
+
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.

@@ -1,0 +1,171 @@
+import 'dart:convert';
+
+import '../sync/run_guard.dart';
+import '../sync/storage.dart';
+import '../sync/sync_planner.dart';
+import 'drive_checksum_resolver.dart';
+import 'drive_id_reservations.dart';
+import 'drive_lookup.dart';
+import 'resumable_upload.dart';
+
+class NewUploadResult {
+  const NewUploadResult({
+    required this.fileId,
+    required this.recovered,
+    required this.cleanupPending,
+  });
+  final String fileId;
+  final bool recovered;
+  final bool cleanupPending;
+}
+
+/// First-transfer building block: creates only a previously absent binary file.
+/// It never replaces or deletes an existing Drive object. Not wired to the UI.
+class NewFileUpload {
+  NewFileUpload({
+    required this.guard,
+    required this.history,
+    required this.lookup,
+    required this.ids,
+    required this.uploader,
+    required this.checksum,
+  });
+  final SyncRunGuard guard;
+  final SyncHistory history;
+  final DriveLookup lookup;
+  final DriveIdReservations ids;
+  final ResumableDriveUpload uploader;
+  final DriveChecksumResolver checksum;
+
+  Future<NewUploadResult> run({
+    required String pairId,
+    required String expectedAccountId,
+    required String currentAccountId,
+    required String parentId,
+    required String relativePath,
+    required FileVersion expectedLocal,
+    required UploadSource source,
+    required Future<FileVersion?> Function() verifyLocal,
+    required bool Function() networkPermitted,
+  }) async {
+    if (pairId.isEmpty ||
+        expectedAccountId.isEmpty ||
+        expectedAccountId != currentAccountId) {
+      throw StateError('Account Google non corrispondente alla coppia');
+    }
+    final parts = relativePath.split('/');
+    if (relativePath.isEmpty ||
+        relativePath.contains(r'\') ||
+        parts.any((p) => p.isEmpty || p == '.' || p == '..')) {
+      throw const FormatException('Percorso locale non valido');
+    }
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedLocal.fingerprint) ||
+        source.length <= 0) {
+      throw const FormatException('File non supportato o impronta non valida');
+    }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) {
+      throw StateError(
+        'Un’altra sincronizzazione è già attiva o richiede recupero',
+      );
+    }
+    try {
+      final previous = await history.load(pairId);
+      if (previous.containsKey(relativePath)) {
+        throw StateError(
+          'Il file è già presente nello storico: usare la sincronizzazione completa',
+        );
+      }
+      final initialLocal = await verifyLocal();
+      if (initialLocal == null ||
+          initialLocal.fingerprint != expectedLocal.fingerprint) {
+        throw StateError('Il file locale è cambiato prima del trasferimento');
+      }
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      final canonicalParent = await lookup.canonicalFolderId(parentId);
+      final name = parts.last;
+      final identity = jsonEncode([
+        pairId,
+        expectedAccountId,
+        canonicalParent,
+        relativePath,
+        expectedLocal.fingerprint,
+      ]);
+      final fileId = await ids.reserve(
+        identity,
+        networkPermitted: networkPermitted,
+      );
+      final before = await lookup.findByName(canonicalParent, name);
+      if (before.any((entry) => entry.id != fileId) || before.length > 1) {
+        throw StateError('Esiste già un elemento Drive con questo nome');
+      }
+      final recovered = before.isNotEmpty;
+      if (!recovered) {
+        await uploader.upload(
+          key: identity,
+          name: name,
+          parentId: canonicalParent,
+          newFileId: fileId,
+          source: source,
+          networkPermitted: networkPermitted,
+        );
+      }
+      final after = await lookup.findByName(canonicalParent, name);
+      if (after.length != 1 || after.single.id != fileId) {
+        throw StateError('Collisione o verifica del nome Drive non riuscita');
+      }
+      final remote = await lookup.verifyIdentity(
+        fileId: fileId,
+        parentId: canonicalParent,
+        name: name,
+      );
+      if (remote.size != source.length) {
+        throw StateError('Dimensione del file Drive non corrispondente');
+      }
+      final digest = await checksum.resolve(
+        remote,
+        networkPermitted: networkPermitted,
+      );
+      if (digest != expectedLocal.fingerprint) {
+        throw StateError(
+          'Il contenuto su Drive non coincide: verifica manuale necessaria',
+        );
+      }
+      final finalLocal = await verifyLocal();
+      if (finalLocal == null ||
+          finalLocal.fingerprint != expectedLocal.fingerprint) {
+        throw StateError('Il file locale è cambiato durante il trasferimento');
+      }
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      final current = await history.load(pairId);
+      if (current.containsKey(relativePath)) {
+        throw StateError('Lo storico è cambiato durante il trasferimento');
+      }
+      current[relativePath] = PreviousVersions(
+        local: finalLocal,
+        cloud: FileVersion(fingerprint: digest, modifiedAt: remote.modifiedAt),
+      );
+      await history.save(pairId, current);
+      var cleanupPending = false;
+      try {
+        await uploader.sessions.remove(identity);
+      } catch (_) {
+        cleanupPending = true;
+      }
+      try {
+        await ids.release(identity);
+      } catch (_) {
+        // The baseline is already durable; leaving the reservation is safe.
+        cleanupPending = true;
+      }
+      return NewUploadResult(
+        fileId: fileId,
+        recovered: recovered,
+        cleanupPending: cleanupPending,
+      );
+    } finally {
+      await lease.release();
+    }
+  }
+}
