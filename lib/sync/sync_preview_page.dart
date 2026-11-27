@@ -7,7 +7,7 @@ import '../config/sync_settings.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
 import '../platform/platform_services.dart';
-import '../sync/preferences_sync_history.dart';
+import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
 
@@ -75,6 +75,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
       _error = null;
       _result = null;
     });
+    HistoryStore? history;
     try {
       const clientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
       await _signIn.signIn(webClientId: clientId);
@@ -84,6 +85,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
         );
       }
       if (!_allowed) throw StateError('Rete non consentita');
+      if (!mounted) return;
+      final openedHistory = await _services.openHistory();
+      history = openedHistory;
       final inventory = DriveInventory(
         client: _client,
         headers: _signIn.headers,
@@ -98,7 +102,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
         driveScan: () => inventory.scan(widget.pair.driveFolderId),
         checksum: (file, allowed) =>
             resolver.resolve(file, networkPermitted: allowed),
-        history: PreferencesSyncHistory(),
+        history: openedHistory,
       );
       final result = await preview.inspect(
         pairId: widget.pair.id,
@@ -109,6 +113,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
     } catch (error) {
       if (mounted) setState(() => _error = 'Anteprima non disponibile: $error');
     } finally {
+      try {
+        await history?.close();
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Errore durante la chiusura dello storico');
+        }
+      }
       if (mounted) setState(() => _busy = false);
     }
   }

@@ -31,3 +31,8 @@ abstract interface class SyncHistory {
   Future<Map<String, PreviousVersions>> load(String pairId);
   Future<void> save(String pairId, Map<String, PreviousVersions> versions);
 }
+
+/// A history store with a lifecycle managed by the composition layer.
+abstract interface class HistoryStore implements SyncHistory {
+  Future<void> close();
+}

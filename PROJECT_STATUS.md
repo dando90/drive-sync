@@ -14,22 +14,28 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 - Esiste un'anteprima di sincronizzazione in sola lettura con associazione all'account Google, inventario Drive, rilevamento conflitti file/cartella e documenti non supportati. Non è stata provata con un account Drive reale; richiede OAuth personale. La gestione delle cartelle vuote è ancora incompleta.
 - Motore di confronto, monitor rete Android, lettura locale a blocchi, storico, protocolli di upload/download riprendibili, sessioni di upload cifrate e relativi test esistono in forma parziale. Diversi componenti non sono ancora collegati al flusso effettivo.
 - **Non esiste ancora una sincronizzazione reale utilizzabile**, né pianificazione periodica completa. Non usare l'app per sincronizzare dati importanti e non presentare gli APK debug come prodotto finito.
-- L'ultima build Android raggruppata è riuscita prima delle modifiche successive alla scansione delle cartelle vuote e alle nuove dipendenze: serve un'altra build quando un gruppo coerente di modifiche sarà pronto. I volumi Docker mantengono SDK, NDK, Gradle, pub e keystore debug. L'utente preferisce evitare build APK dopo ogni piccola modifica.
+- La build Android raggruppata dopo il refactoring, le cartelle vuote e l'aggiunta di SQLite è riuscita. L'APK risultante non è stato installato né verificato con OAuth e Drive reali. I volumi Docker mantengono SDK, NDK, Gradle, pub e keystore debug. L'utente preferisce evitare build APK dopo ogni piccola modifica.
 
 ## Priorità e questioni tecniche
 
 1. Applicare l'istruzione multipiattaforma: interfacce indipendenti per filesystem, rete, OAuth, segreti, archivio e scheduler; adattatori Android concreti, altri sistemi non implementati. Separare i riferimenti diretti ai plugin dalla logica applicativa dove necessario.
-2. Sostituire `PreferencesSyncHistory` basato su `shared_preferences`: la documentazione del plugin sconsiglia dati critici perché la durabilità non è garantita. Scegliere e testare un database transazionale multipiattaforma dietro `SyncHistory`; non attivare eliminazioni basate sullo storico attuale. Non esistono ancora sincronizzazioni reali da migrare.
+2. Lo storico ora usa un adattatore SQLite transazionale dietro `SyncHistory`, con test di rollback, dati danneggiati e riapertura. Verificare l'integrazione Android, la concorrenza e il recupero prima di attivare operazioni reali. Non esistono sincronizzazioni reali pregresse da migrare.
 3. Google Sign-In corrente supporta Android/iOS/macOS/web, non direttamente Windows/Linux; prevedere un'interfaccia OAuth e un futuro adattatore desktop. `flutter_secure_storage` e `shared_preferences` dichiarano supporto a tutte le piattaforme desiderate; verificare requisiti specifici al momento del porting. I job in background richiederanno adattatori e limiti specifici per ogni OS.
 4. Collegare in sicurezza scansioni complete, download e upload riprendibili, scritture SAF recuperabili, storico transazionale, prevenzione duplicati e conflitti. Gestire file vuoti, cartelle vuote, collisioni, modifiche simultanee, autorizzazioni revocate e documenti nativi. Prima di scrivere file reali servono test rappresentativi e recupero affidabile dopo arresti.
 5. Collegare policy rete a tutte le richieste e interrompere le richieste in corso quando la rete diventa vietata; implementare lavoro periodico Android con vincoli realistici. Verificare su Pixel e Drive reali dopo configurazione OAuth personale, senza chiedere credenziali in chat.
 
 ## Ultimo progresso verificato
 
-Il componente sperimentale di upload richiede un ID Drive pre-generato per i nuovi file, conservato in modo da poter riutilizzare lo stesso ID dopo un'interruzione. I nove test mirati di prenotazione ID e upload sono passati, insieme all'analisi mirata. Questi componenti non sono ancora collegati alla sincronizzazione reale, e la riconciliazione completa dopo la scadenza di una sessione resta da implementare. La modifica è solo Dart: la prossima build Android resta da eseguire al prossimo traguardo raggruppato.
+Il componente sperimentale di upload richiede un ID Drive pre-generato per i nuovi file, conservato in modo da poter riutilizzare lo stesso ID dopo un'interruzione. I nove test mirati di prenotazione ID e upload sono passati, insieme all'analisi mirata. Questi componenti non sono ancora collegati alla sincronizzazione reale, e la riconciliazione completa dopo la scadenza di una sessione resta da implementare. Queste modifiche sono incluse nella successiva build Android raggruppata, riuscita.
+
 ## Ultimo refactoring multipiattaforma
 
-Le porte per autenticazione, filesystem, rete e segreti sono state separate dagli adattatori Android/Google; il motore usa contratti Dart. L'analisi e 17 test mirati sono passati. Le altre piattaforme non sono implementate; la prossima build Android raggruppata dovrà verificare anche il refactoring. Lo storico usa ancora `shared_preferences` e va sostituito con un database transazionale prima di qualsiasi sincronizzazione reale. Il modello e l'anteprima restano legati ai ruoli locale/Drive: vedere ROADMAP.md per l'audit e l'evoluzione futura.
+Le porte per autenticazione, filesystem, rete e segreti sono state separate dagli adattatori Android/Google; il motore usa contratti Dart. L'analisi e 17 test mirati sono passati. Le altre piattaforme non sono implementate; il refactoring è incluso nella successiva build Android raggruppata, riuscita. Lo storico usa ora SQLite tramite un adattatore separato; integrazione Android e recupero end-to-end rimangono da verificare. Il modello e l'anteprima restano legati ai ruoli locale/Drive: vedere ROADMAP.md per l'audit e l'evoluzione futura.
+
+## Ultimo progresso: storico transazionale
+
+L'adattatore `SqliteSyncHistory` sostituisce il precedente storico su `shared_preferences`. Cinque test con SQLite verificano isolamento tra coppie, rollback, dati corrotti, percorsi invalidi e riapertura del database. L'anteprima apre lo storico tramite il punto di composizione della piattaforma. Analisi completa e 58 test passano; la build Android raggruppata è riuscita. Non esistono ancora trasferimenti o eliminazioni reali e restano necessari test end-to-end su dispositivo.
+
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.

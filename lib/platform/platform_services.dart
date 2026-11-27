@@ -8,6 +8,7 @@ import '../sync/sync_planner.dart';
 import 'android_local_folders.dart';
 import 'google_drive_sign_in.dart';
 import 'network_monitor.dart';
+import 'sqlite_sync_history.dart';
 
 /// Composition root: only Android has implementations in the current release.
 class PlatformServices {
@@ -15,10 +16,12 @@ class PlatformServices {
     required this.local,
     required this.network,
     required this.auth,
+    required this.openHistory,
   });
   final LocalFolders local;
   final NetworkEvents network;
   final DriveAuth auth;
+  final Future<HistoryStore> Function() openHistory;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -26,12 +29,15 @@ class PlatformServices {
         local: AndroidLocalFolders(),
         network: AndroidNetworkMonitor(),
         auth: DriveSignIn(),
+        openHistory: SqliteSyncHistory.open,
       );
     }
     return PlatformServices(
       local: _UnsupportedLocal(),
       network: _UnsupportedNetwork(),
       auth: _UnsupportedAuth(),
+      openHistory: () async =>
+          throw UnsupportedError('Piattaforma non ancora supportata'),
     );
   }
 }

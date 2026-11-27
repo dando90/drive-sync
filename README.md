@@ -6,12 +6,26 @@ DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Andro
 
 ## Architettura
 
-- `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Il motore richiede implementazioni concrete degli archivi e uno storico persistente prima di poter operare su file reali.
+- `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Lo storico SQLite transazionale è disponibile tramite un adattatore separato; il motore richiede ancora archivi reali e verifiche di recupero prima di operare sui file.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
-- `lib/drive`: autenticazione Google interattiva, lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione e l'anteprima richiedono una configurazione OAuth personale e non sono ancora state verificate su un dispositivo. Le coppie sono associate all'account Google selezionato; quelle create prima di tale associazione richiedono di scegliere nuovamente la cartella Drive.
+- `lib/drive`: lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione e l'anteprima richiedono una configurazione OAuth personale e non sono ancora state verificate su un dispositivo. Le coppie sono associate all'account Google selezionato; quelle create prima di tale associazione richiedono di scegliere nuovamente la cartella Drive.
 
 Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta o una VPN è negata per precauzione. Il monitor di rete è sperimentale e non è ancora collegato ai trasferimenti effettivi.
+
+## Compatibilità delle dipendenze
+
+La tabella indica il supporto dichiarato dalle librerie, non piattaforme già implementate o testate dall'app. L'MVP rimane Android.
+
+| Componente | Stato e portabilità |
+| --- | --- |
+| Filesystem e selezione cartelle | L'adattatore attuale usa SAF Android; iOS e desktop richiederanno adattatori e permessi propri dietro le stesse porte. |
+| [google_sign_in](https://pub.dev/packages/google_sign_in) | Supporta Android, iOS e macOS; Windows e Linux richiederanno un diverso adattatore OAuth. |
+| [sqflite](https://pub.dev/packages/sqflite) | SQLite nativo su Android, iOS e macOS; Windows e Linux possono usare l'adattatore `sqflite_common_ffi`, da integrare e verificare in futuro. |
+| [shared_preferences](https://pub.dev/packages/shared_preferences) | Supporta le cinque piattaforme previste, ma è destinato solo a impostazioni non critiche; non garantisce la durabilità richiesta dallo storico. |
+| [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage) | Supporta le cinque piattaforme previste; chiavi, portachiavi e requisiti di sistema vanno verificati separatamente per ogni porting. |
+| Rete e background | Monitor rete attuale Android; schedulazione periodica ancora da implementare. Le altre piattaforme richiederanno adattatori e rispettivi vincoli di sistema. |
+| HTTP e impronte | `http` e `crypto` sono usati dalla logica Dart; autenticazione e accesso alle risorse rimangono separati. |
 
 ## Configurazione Google Cloud per la prova del browser
 
@@ -33,6 +47,7 @@ Compose conserva il keystore di debug nel volume android_debug. Dopo la prima bu
 ## Roadmap
 
 La visione futura e l'audit degli accoppiamenti del progetto sono in [ROADMAP.md](ROADMAP.md). Le istruzioni operative sono in [AGENTS.md](AGENTS.md) e lo stato di ripresa in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
 ## Lavoro ancora necessario
 
 - Completare la gestione dei permessi revocati e la pulizia dello storico delle coppie eliminate o riconfigurate.

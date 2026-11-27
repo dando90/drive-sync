@@ -1,0 +1,136 @@
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
+
+import '../sync/storage.dart';
+import '../sync/sync_planner.dart';
+
+/// SQLite adapter for verified per-pair baselines. A failed transaction never
+/// replaces the previous snapshot. Only Android is composed for now; the same
+/// database API has desktop adapters that can be selected for future ports.
+class SqliteSyncHistory implements HistoryStore {
+  SqliteSyncHistory(this.database);
+  final Database database;
+
+  static Future<SqliteSyncHistory> open() async {
+    final directory = await getDatabasesPath();
+    final database = await openDatabase(
+      path.join(directory, 'drivesync_history.sqlite'),
+      version: 1,
+      singleInstance: false,
+      onCreate: (db, _) => createSchema(db),
+    );
+    return SqliteSyncHistory(database);
+  }
+
+  static Future<void> createSchema(DatabaseExecutor database) =>
+      database.execute('''
+    CREATE TABLE sync_history (
+      pair_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      local_hash TEXT,
+      local_modified INTEGER,
+      cloud_hash TEXT,
+      cloud_modified INTEGER,
+      PRIMARY KEY (pair_id, path),
+      CHECK ((local_hash IS NULL) = (local_modified IS NULL)),
+      CHECK ((cloud_hash IS NULL) = (cloud_modified IS NULL)),
+      CHECK (local_hash IS NOT NULL OR cloud_hash IS NOT NULL)
+    )
+  ''');
+
+  @override
+  Future<Map<String, PreviousVersions>> load(String pairId) async {
+    _validatePairId(pairId);
+    final rows = await database.query(
+      'sync_history',
+      where: 'pair_id = ?',
+      whereArgs: [pairId],
+    );
+    final result = <String, PreviousVersions>{};
+    for (final row in rows) {
+      final storedPath = row['path'];
+      if (storedPath is! String) {
+        throw const FormatException('Percorso storico non valido');
+      }
+      _validatePath(storedPath);
+      final local = _readVersion(row['local_hash'], row['local_modified']);
+      final cloud = _readVersion(row['cloud_hash'], row['cloud_modified']);
+      if (local == null && cloud == null) {
+        throw const FormatException('Voce storico vuota');
+      }
+      result[storedPath] = PreviousVersions(local: local, cloud: cloud);
+    }
+    return result;
+  }
+
+  @override
+  Future<void> save(
+    String pairId,
+    Map<String, PreviousVersions> versions,
+  ) async {
+    _validatePairId(pairId);
+    for (final entry in versions.entries) {
+      _validatePath(entry.key);
+      if (entry.value.local == null && entry.value.cloud == null) {
+        throw const FormatException('Voce storico vuota');
+      }
+      _validateVersion(entry.value.local);
+      _validateVersion(entry.value.cloud);
+    }
+    await database.transaction((transaction) async {
+      await transaction.delete(
+        'sync_history',
+        where: 'pair_id = ?',
+        whereArgs: [pairId],
+      );
+      final batch = transaction.batch();
+      for (final entry in versions.entries) {
+        final local = entry.value.local;
+        final cloud = entry.value.cloud;
+        batch.insert('sync_history', {
+          'pair_id': pairId,
+          'path': entry.key,
+          'local_hash': local?.fingerprint,
+          'local_modified': local?.modifiedAt.toUtc().microsecondsSinceEpoch,
+          'cloud_hash': cloud?.fingerprint,
+          'cloud_modified': cloud?.modifiedAt.toUtc().microsecondsSinceEpoch,
+        });
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  @override
+  Future<void> close() => database.close();
+
+  static void _validatePairId(String pairId) {
+    if (pairId.isEmpty) throw const FormatException('ID coppia vuoto');
+  }
+
+  static void _validatePath(String value) {
+    if (value.isEmpty ||
+        value.contains(r'\') ||
+        value
+            .split('/')
+            .any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso storico non valido');
+    }
+  }
+
+  static void _validateVersion(FileVersion? version) {
+    if (version != null && version.fingerprint.isEmpty) {
+      throw const FormatException('Impronta storica vuota');
+    }
+  }
+
+  static FileVersion? _readVersion(Object? hash, Object? modified) {
+    if (hash == null && modified == null) return null;
+    if (hash is! String || hash.isEmpty || modified is! int) {
+      throw const FormatException('Versione storica non valida');
+    }
+    return FileVersion(
+      fingerprint: hash,
+      modifiedAt: DateTime.fromMicrosecondsSinceEpoch(modified, isUtc: true),
+    );
+  }
+}
