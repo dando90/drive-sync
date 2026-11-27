@@ -25,6 +25,15 @@ class DriveIdReservations {
     return 'drivesync.fileid.${sha256.convert(utf8.encode(identity))}';
   }
 
+  /// Reads an existing reservation without allocating an ID or making a request.
+  Future<String?> findReserved(String identity) async {
+    final saved = await vault.read(_key(identity));
+    if (saved != null && !_valid(saved)) {
+      throw const FormatException('ID Drive salvato non valido');
+    }
+    return saved;
+  }
+
   Future<String> reserve(
     String identity, {
     required bool Function() networkPermitted,

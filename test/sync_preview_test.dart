@@ -60,6 +60,7 @@ void main() {
         ),
         checksum: (_, __) async => 'a',
         history: History(),
+        canResume: (_, __, remote) async => remote.id == 'id',
       );
       final result = await preview.inspect(
         pairId: '1',
@@ -68,6 +69,37 @@ void main() {
       );
       expect(result.items.single.newRemoteFile, isTrue);
       expect(result.items.single.action, SyncAction.none);
+    },
+  );
+  test(
+    'hides an unchanged existing Drive file without a matching reservation',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'a', version: version)],
+        ),
+        driveScan: () async => DriveInventoryResult(
+          files: [
+            DriveBinaryFile(
+              id: 'existing',
+              path: 'a',
+              modifiedAt: DateTime.utc(2025),
+              size: 1,
+              sha256: null,
+            ),
+          ],
+          unsupported: const [],
+        ),
+        checksum: (_, __) async => 'a',
+        history: History(),
+        canResume: (_, __, ___) async => false,
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(result.items, isEmpty);
     },
   );
   test('plans local upload without changing history', () async {

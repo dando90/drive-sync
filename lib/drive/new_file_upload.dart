@@ -8,6 +8,15 @@ import 'drive_id_reservations.dart';
 import 'drive_lookup.dart';
 import 'resumable_upload.dart';
 
+String newUploadIdentity(
+  String pairId,
+  String accountId,
+  String canonicalParent,
+  String relativePath,
+  String fingerprint,
+) =>
+    jsonEncode([pairId, accountId, canonicalParent, relativePath, fingerprint]);
+
 class NewUploadResult {
   const NewUploadResult({
     required this.fileId,
@@ -85,13 +94,13 @@ class NewFileUpload {
       if (!networkPermitted()) throw StateError('Rete non consentita');
       final canonicalParent = await lookup.canonicalFolderId(parentId);
       final name = parts.last;
-      final identity = jsonEncode([
+      final identity = newUploadIdentity(
         pairId,
         expectedAccountId,
         canonicalParent,
         relativePath,
         expectedLocal.fingerprint,
-      ]);
+      );
       final fileId = await ids.reserve(
         identity,
         networkPermitted: networkPermitted,

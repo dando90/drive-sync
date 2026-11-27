@@ -220,12 +220,33 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         client: _client,
         headers: _signIn.headers,
       );
+      final reservations = DriveIdReservations(
+        client: _client,
+        headers: _signIn.headers,
+        vault: _services.vault,
+      );
+      String? canonicalParent;
       final preview = SyncPreview(
         localScan: () => _services.local.scan(widget.pair.localTreeUri),
         driveScan: () => inventory.scan(widget.pair.driveFolderId),
         checksum: (file, allowed) =>
             resolver.resolve(file, networkPermitted: allowed),
         history: openedHistory,
+        canResume: (path, local, remote) async {
+          canonicalParent ??= await DriveLookup(
+            client: _client,
+            headers: _signIn.headers,
+            networkPermitted: () => _allowed,
+          ).canonicalFolderId(widget.pair.driveFolderId);
+          final identity = newUploadIdentity(
+            widget.pair.id,
+            widget.pair.driveAccountId!,
+            canonicalParent!,
+            path,
+            local.fingerprint,
+          );
+          return await reservations.findReserved(identity) == remote.id;
+        },
       );
       final result = await preview.inspect(
         pairId: widget.pair.id,
@@ -302,8 +323,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               title: Text(item.path),
               subtitle: Text(
                 item.action == SyncAction.upload &&
-                        !item.newRemoteFile &&
-                        item.path.contains('/')
+                        item.remoteExists &&
+                        !item.newRemoteFile
+                    ? 'File già presente su Drive: aggiornamento non ancora disponibile'
+                    : item.action == SyncAction.upload &&
+                          !item.newRemoteFile &&
+                          item.path.contains('/')
                     ? '${_label(item.action)} — caricamento in sottocartelle non ancora disponibile'
                     : _label(item.action),
               ),

@@ -7,10 +7,12 @@ class PreviewItem {
     required this.path,
     required this.action,
     this.newRemoteFile = false,
+    this.remoteExists = false,
   });
   final String path;
   final SyncAction action;
   final bool newRemoteFile;
+  final bool remoteExists;
 }
 
 class SyncPreviewResult {
@@ -31,6 +33,7 @@ class SyncPreview {
     required this.driveScan,
     required this.checksum,
     required this.history,
+    this.canResume,
   });
   final Future<LocalSnapshot> Function() localScan;
   final Future<DriveInventoryResult> Function() driveScan;
@@ -40,6 +43,12 @@ class SyncPreview {
   )
   checksum;
   final SyncHistory history;
+  final Future<bool> Function(
+    String path,
+    FileVersion local,
+    DriveBinaryFile remote,
+  )?
+  canResume;
 
   Future<SyncPreviewResult> inspect({
     required String pairId,
@@ -135,14 +144,25 @@ class SyncPreview {
         cloud: remote[path],
         previous: previous[path],
       );
-      final candidate =
+      final eligible =
           local[path] != null &&
           previous[path] == null &&
           !path.contains('/') &&
           direction != SyncDirection.cloudToLocal;
+      final remoteFile = remoteEntries[path];
+      final candidate =
+          eligible &&
+          (remoteFile == null ||
+              (canResume != null &&
+                  await canResume!(path, local[path]!, remoteFile)));
       if (action != SyncAction.none || candidate) {
         items.add(
-          PreviewItem(path: path, action: action, newRemoteFile: candidate),
+          PreviewItem(
+            path: path,
+            action: action,
+            newRemoteFile: candidate,
+            remoteExists: remoteFile != null,
+          ),
         );
       }
     }

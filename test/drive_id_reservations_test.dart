@@ -48,6 +48,9 @@ void main() {
       'reserved-id',
     );
     expect(calls, 1);
+    expect(await restarted.findReserved('pair:path:hash'), 'reserved-id');
+    expect(await restarted.findReserved('different'), isNull);
+    expect(calls, 1);
     expect(vault.values.keys.single, isNot(contains('pair:path:hash')));
   });
   test('coalesces concurrent reservation requests', () async {
