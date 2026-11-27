@@ -30,6 +30,9 @@ Con Docker Desktop avviato, `docker compose run --rm flutter` esegue analisi e t
 
 Compose conserva il keystore di debug nel volume android_debug. Dopo la prima build, leggere la relativa impronta con `docker compose run --rm android keytool -list -v -keystore /root/.android/debug.keystore -alias androiddebugkey -storepass android` e registrarla nel client OAuth Android. Eliminare il volume rigenera il keystore e richiede la registrazione della nuova impronta.
 
+## Roadmap
+
+La visione futura e l'audit degli accoppiamenti del progetto sono in [ROADMAP.md](ROADMAP.md). Le istruzioni operative sono in [AGENTS.md](AGENTS.md) e lo stato di ripresa in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 ## Lavoro ancora necessario
 
 - Completare la gestione dei permessi revocati e la pulizia dello storico delle coppie eliminate o riconfigurate.

@@ -24,3 +24,11 @@
 - Docker Compose usa volumi persistenti per pub, Gradle, SDK Android e chiave debug. Non eliminare i volumi: la chiave di firma serve anche alla configurazione OAuth e agli aggiornamenti dell'APK.
 - Non chiedere password, token, codici Google o client secret in chat. La configurazione Google Cloud e il consenso vengono eseguiti dall'utente; il client ID OAuth web è pubblico e può essere passato localmente alla build.
 - La documentazione e le comunicazioni all'utente sono in italiano, salvo richiesta diversa.
+
+## Visione di lungo periodo: sincronizzazione universale
+
+- La visione futura comprende sincronizzazione locale–locale, locale–cloud e cloud–cloud; archivi USB, HDD e SSD; avvio alla connessione di un dispositivo; modalità backup, mirror, bidirezionale e move; e provider cloud aggiuntivi.
+- Non implementare queste funzionalità future nell'MVP corrente, né inventarne le regole di cancellazione o trasferimento. Concentrarsi su Android ↔ Google Drive finché l'utente non amplia esplicitamente lo scope.
+- Progettare il motore per due endpoint/provider astratti, evitando dipendenze dirette da Google Drive, Android, URI SAF o dall'assunto che un lato sia locale e l'altro cloud. Gli adattatori possono esporre capacità e limiti diversi; non assumere che tutti i provider offrano le stesse operazioni, impronte o garanzie atomiche.
+- Separare selezione degli endpoint, autenticazione, accesso ai file, rilevamento dei dispositivi, scheduling e persistenza dalla logica di confronto e pianificazione. Mantenere i dati e le decisioni di sincronizzazione indipendenti da UI e SDK dei provider.
+- Non introdurre ora un framework di plugin o un'astrazione complessa soltanto per anticipare la roadmap: correggere gli accoppiamenti quando necessario per l'MVP o per rendere espliciti i confini. Documentare limiti e decisioni nella `ROADMAP.md`.

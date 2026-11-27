@@ -4,7 +4,7 @@ Questo file è un promemoria aggiornabile, non una garanzia che il lavoro sia co
 
 ## Obiettivo e decisioni
 
-App Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile porting futuro a iOS, Windows, macOS e forse Linux. Direzione e policy rete configurabili per coppia; fallback globale della rete. Prima sincronizzazione non elimina contenuti preesistenti nella destinazione. Eliminazioni successive seguono la direzione; modifiche concorrenti: data più recente; cancellazione concorrente a modifica: conservare e segnalare. Sync manuale e periodica Android. Documenti Google nativi non supportati nella prima versione.
+MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile porting futuro a iOS, Windows, macOS e forse Linux. La visione successiva è una sincronizzazione universale tra provider e archivi locali o cloud; dettagli e accoppiamenti attuali sono documentati in ROADMAP.md. Le nuove modalità e piattaforme non sono autorizzate per l'MVP corrente. Direzione e policy rete configurabili per coppia; fallback globale della rete. Prima sincronizzazione non elimina contenuti preesistenti nella destinazione. Eliminazioni successive seguono la direzione; modifiche concorrenti: data più recente; cancellazione concorrente a modifica: conservare e segnalare. Sync manuale e periodica Android. Documenti Google nativi non supportati nella prima versione.
 
 ## Stato effettivo
 
@@ -27,6 +27,9 @@ App Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 ## Ultimo progresso verificato
 
 Il componente sperimentale di upload richiede un ID Drive pre-generato per i nuovi file, conservato in modo da poter riutilizzare lo stesso ID dopo un'interruzione. I nove test mirati di prenotazione ID e upload sono passati, insieme all'analisi mirata. Questi componenti non sono ancora collegati alla sincronizzazione reale, e la riconciliazione completa dopo la scadenza di una sessione resta da implementare. La modifica è solo Dart: la prossima build Android resta da eseguire al prossimo traguardo raggruppato.
+## Ultimo refactoring multipiattaforma
+
+Le porte per autenticazione, filesystem, rete e segreti sono state separate dagli adattatori Android/Google; il motore usa contratti Dart. L'analisi e 17 test mirati sono passati. Le altre piattaforme non sono implementate; la prossima build Android raggruppata dovrà verificare anche il refactoring. Lo storico usa ancora `shared_preferences` e va sostituito con un database transazionale prima di qualsiasi sincronizzazione reale. Il modello e l'anteprima restano legati ai ruoli locale/Drive: vedere ROADMAP.md per l'audit e l'evoluzione futura.
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.
