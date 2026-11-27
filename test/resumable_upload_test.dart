@@ -11,7 +11,8 @@ class Source implements UploadSource {
   @override
   int get length => data.length;
   @override
-  Future<Uint8List> read(int offset, int length) async => Uint8List.sublistView(data, offset, offset + length);
+  Future<Uint8List> read(int offset, int length) async =>
+      Uint8List.sublistView(data, offset, offset + length);
 }
 
 class Sessions implements UploadSessionStore {
@@ -19,14 +20,20 @@ class Sessions implements UploadSessionStore {
   @override
   Future<Uri?> load(String key) async => session;
   @override
-  Future<void> save(String key, Uri value) async { session = value; }
+  Future<void> save(String key, Uri value) async {
+    session = value;
+  }
+
   @override
-  Future<void> remove(String key) async { session = null; }
+  Future<void> remove(String key) async {
+    session = null;
+  }
 }
 
 void main() {
   test('restarts interrupted session at offset confirmed by Drive', () async {
-    final sessions = Sessions()..session = Uri.parse('https://www.googleapis.com/upload/session');
+    final sessions = Sessions()
+      ..session = Uri.parse('https://www.googleapis.com/upload/session');
     final source = Source(Uint8List(300000));
     var calls = 0;
     final client = MockClient((request) async {
@@ -38,8 +45,20 @@ void main() {
       expect(request.headers['content-range'], 'bytes 262144-299999/300000');
       return http.Response('{"id":"file-id"}', 200);
     });
-    final uploader = ResumableDriveUpload(client: client, sessions: sessions, headers: () async => {});
-    expect(await uploader.upload(key: 'key', name: 'x', parentId: 'root', source: source), 'file-id');
+    final uploader = ResumableDriveUpload(
+      client: client,
+      sessions: sessions,
+      headers: () async => {},
+    );
+    expect(
+      await uploader.upload(
+        key: 'key',
+        name: 'x',
+        parentId: 'root',
+        source: source,
+      ),
+      'file-id',
+    );
     expect(sessions.session, isNull);
   });
 
@@ -52,32 +71,107 @@ void main() {
         expect(request.method, 'PATCH');
         expect(request.url.path, '/upload/drive/v3/files/file-id');
         expect(request.body, isNot(contains('parents')));
-        return http.Response('', 200, headers: {'location': 'https://www.googleapis.com/upload/session'});
+        return http.Response(
+          '',
+          200,
+          headers: {'location': 'https://www.googleapis.com/upload/session'},
+        );
       }
       if (calls == 2) return http.Response('', 308);
       return http.Response('{"id":"file-id"}', 200);
     });
-    final uploader = ResumableDriveUpload(client: client, sessions: sessions, headers: () async => {});
-    expect(await uploader.upload(key: 'key', name: 'x', parentId: 'root', existingFileId: 'file-id', source: Source(Uint8List(1))), 'file-id');
+    final uploader = ResumableDriveUpload(
+      client: client,
+      sessions: sessions,
+      headers: () async => {},
+    );
+    expect(
+      await uploader.upload(
+        key: 'key',
+        name: 'x',
+        parentId: 'root',
+        existingFileId: 'file-id',
+        source: Source(Uint8List(1)),
+      ),
+      'file-id',
+    );
   });
-  test('stops before sending the next chunk when network policy changes', () async {
-    final sessions = Sessions()..session = Uri.parse('https://www.googleapis.com/upload/session');
-    var allowed = true;
-    var calls = 0;
-    final client = MockClient((request) async {
-      calls++;
-      allowed = false;
-      return http.Response('', 308);
-    });
-    final uploader = ResumableDriveUpload(client: client, sessions: sessions, headers: () async => {});
-    await expectLater(uploader.upload(key: 'key', name: 'x', parentId: 'root', source: Source(Uint8List(1)), networkPermitted: () => allowed), throwsStateError);
-    expect(calls, 1);
-    expect(sessions.session, isNotNull);
-  });
+  test(
+    'stops before sending the next chunk when network policy changes',
+    () async {
+      final sessions = Sessions()
+        ..session = Uri.parse('https://www.googleapis.com/upload/session');
+      var allowed = true;
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        allowed = false;
+        return http.Response('', 308);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        sessions: sessions,
+        headers: () async => {},
+      );
+      await expectLater(
+        uploader.upload(
+          key: 'key',
+          name: 'x',
+          parentId: 'root',
+          source: Source(Uint8List(1)),
+          networkPermitted: () => allowed,
+        ),
+        throwsStateError,
+      );
+      expect(calls, 1);
+      expect(sessions.session, isNotNull);
+    },
+  );
+  test(
+    'expired session is retained for reconciliation without creating duplicates',
+    () async {
+      final sessions = Sessions()
+        ..session = Uri.parse('https://www.googleapis.com/upload/session');
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return http.Response('', 404);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        sessions: sessions,
+        headers: () async => {},
+      );
+      await expectLater(
+        uploader.upload(
+          key: 'key',
+          name: 'x',
+          parentId: 'root',
+          source: Source(Uint8List(1)),
+        ),
+        throwsStateError,
+      );
+      expect(calls, 1);
+      expect(sessions.session, isNotNull);
+    },
+  );
   test('rejects untrusted saved session before sending credentials', () async {
-    final sessions = Sessions()..session = Uri.parse('https://attacker.example/session');
+    final sessions = Sessions()
+      ..session = Uri.parse('https://attacker.example/session');
     final client = MockClient((_) async => throw StateError('should not send'));
-    final uploader = ResumableDriveUpload(client: client, sessions: sessions, headers: () async => {'Authorization': 'Bearer secret'});
-    await expectLater(uploader.upload(key: 'key', name: 'x', parentId: 'root', source: Source(Uint8List(1))), throwsFormatException);
+    final uploader = ResumableDriveUpload(
+      client: client,
+      sessions: sessions,
+      headers: () async => {'Authorization': 'Bearer secret'},
+    );
+    await expectLater(
+      uploader.upload(
+        key: 'key',
+        name: 'x',
+        parentId: 'root',
+        source: Source(Uint8List(1)),
+      ),
+      throwsFormatException,
+    );
   });
 }

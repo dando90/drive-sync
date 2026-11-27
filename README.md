@@ -37,7 +37,7 @@ Compose conserva il keystore di debug nel volume android_debug. Dopo la prima bu
 - Applicare le politiche di rete durante i trasferimenti, pianificare il lavoro periodico Android e mostrare avanzamento, errori e conflitti.
 - Verificare accesso Google, selezione cartelle e sincronizzazione su dispositivo reale; implementare e provare separatamente l'accesso ai file e il background su iOS/macOS.
 
-Non inserire credenziali, keystore o token nel repository.
+Le sessioni di upload sono progettate per essere conservate cifrate tramite l'archivio sicuro della piattaforma. Su Android il backup automatico dell'app è disabilitato per evitare il ripristino di dati cifrati senza la chiave originale; configurazioni e stato non vengono quindi ripristinati automaticamente su un altro dispositivo. Non inserire credenziali, keystore o token nel repository.
 
 
 

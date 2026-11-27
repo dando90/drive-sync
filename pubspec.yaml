@@ -3,10 +3,12 @@ description: Sincronizzazione di cartelle con Google Drive.
 publish_to: none
 version: 0.1.0+1
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.10.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
+  crypto: ^3.0.6
+  flutter_secure_storage: ^11.2.0
   google_sign_in: ^7.2.0
   http: ^1.3.0
   shared_preferences: ^2.5.0

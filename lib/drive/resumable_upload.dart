@@ -19,7 +19,11 @@ abstract interface class UploadSessionStore {
 
 /// Drive upload protocol. This is not wired to the application yet.
 class ResumableDriveUpload {
-  ResumableDriveUpload({required this.client, required this.headers, required this.sessions});
+  ResumableDriveUpload({
+    required this.client,
+    required this.headers,
+    required this.sessions,
+  });
   final http.Client client;
   final Future<Map<String, String>> Function() headers;
   final UploadSessionStore sessions;
@@ -33,69 +37,113 @@ class ResumableDriveUpload {
     String? existingFileId,
     bool Function()? networkPermitted,
   }) async {
-    if (source.length <= 0) throw UnsupportedError('File vuoti non ancora supportati');
-    void checkNetwork() {
-      if (networkPermitted != null && !networkPermitted()) throw StateError('Rete non consentita');
+    if (source.length <= 0) {
+      throw UnsupportedError('File vuoti non ancora supportati');
     }
+    void checkNetwork() {
+      if (networkPermitted != null && !networkPermitted()) {
+        throw StateError('Rete non consentita');
+      }
+    }
+
     checkNetwork();
     var session = await sessions.load(key);
     if (session != null) _validateSession(session);
-    var restarted = false;
+
     while (true) {
       checkNetwork();
       if (session == null) {
-        if (existingFileId != null && !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(existingFileId)) {
+        if (existingFileId != null &&
+            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(existingFileId)) {
           throw const FormatException('ID file Drive non valido');
         }
-        final uri = Uri.https('www.googleapis.com', '/upload/drive/v3/files${existingFileId == null ? '' : '/$existingFileId'}', {'uploadType': 'resumable', 'fields': 'id'});
-        final requestHeaders = {...await headers(), 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Length': '${source.length}', 'X-Upload-Content-Type': 'application/octet-stream'};
-        final metadata = jsonEncode({'name': name, if (existingFileId == null) 'parents': [parentId]});
+        final uri = Uri.https(
+          'www.googleapis.com',
+          '/upload/drive/v3/files${existingFileId == null ? '' : '/$existingFileId'}',
+          {'uploadType': 'resumable', 'fields': 'id'},
+        );
+        final requestHeaders = {
+          ...await headers(),
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Length': '${source.length}',
+          'X-Upload-Content-Type': 'application/octet-stream',
+        };
+        final metadata = jsonEncode({
+          'name': name,
+          if (existingFileId == null) 'parents': [parentId],
+        });
         final response = existingFileId == null
             ? await client.post(uri, headers: requestHeaders, body: metadata)
             : await client.patch(uri, headers: requestHeaders, body: metadata);
-        if (response.statusCode != 200 || response.headers['location'] == null) {
-          throw StateError('Avvio upload fallito (HTTP ${response.statusCode})');
+        if (response.statusCode != 200 ||
+            response.headers['location'] == null) {
+          throw StateError(
+            'Avvio upload fallito (HTTP ${response.statusCode})',
+          );
         }
         session = Uri.parse(response.headers['location']!);
         _validateSession(session);
         await sessions.save(key, session);
       }
       checkNetwork();
-      final status = await client.put(session, headers: {...await headers(), 'Content-Length': '0', 'Content-Range': 'bytes */${source.length}'});
+      final status = await client.put(
+        session,
+        headers: {
+          ...await headers(),
+          'Content-Length': '0',
+          'Content-Range': 'bytes */${source.length}',
+        },
+      );
       if (status.statusCode == 404 || status.statusCode == 410) {
-        if (restarted) throw StateError('Sessione Drive non disponibile');
-        await sessions.remove(key);
-        session = null;
-        restarted = true;
-        continue;
+        // The server may have committed the file before the response was lost.
+        // Do not create another file until the caller reconciles the result.
+        throw StateError(
+          'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
+        );
       }
       if (status.statusCode == 200 || status.statusCode == 201) {
         final id = _fileId(status.body);
         await sessions.remove(key);
         return id;
       }
-      if (status.statusCode != 308) throw StateError('Stato upload fallito (HTTP ${status.statusCode})');
+      if (status.statusCode != 308) {
+        throw StateError('Stato upload fallito (HTTP ${status.statusCode})');
+      }
       var offset = _nextOffset(status.headers['range'], source.length);
       while (offset < source.length) {
         final count = (source.length - offset).clamp(0, chunkSize);
         final bytes = await source.read(offset, count);
-        if (bytes.length != count) throw StateError('Il file sorgente è cambiato durante il trasferimento');
+        if (bytes.length != count) {
+          throw StateError(
+            'Il file sorgente è cambiato durante il trasferimento',
+          );
+        }
         final end = offset + count - 1;
         checkNetwork();
-        final part = await client.put(session, headers: {
-          ...await headers(),
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': '$count',
-          'Content-Range': 'bytes $offset-$end/${source.length}',
-        }, body: bytes);
+        final part = await client.put(
+          session,
+          headers: {
+            ...await headers(),
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': '$count',
+            'Content-Range': 'bytes $offset-$end/${source.length}',
+          },
+          body: bytes,
+        );
         if (part.statusCode == 200 || part.statusCode == 201) {
           final id = _fileId(part.body);
           await sessions.remove(key);
           return id;
         }
-        if (part.statusCode != 308) throw StateError('Trasferimento interrotto (HTTP ${part.statusCode})');
+        if (part.statusCode != 308) {
+          throw StateError(
+            'Trasferimento interrotto (HTTP ${part.statusCode})',
+          );
+        }
         final next = _nextOffset(part.headers['range'], source.length);
-        if (next <= offset || next > end + 1) throw StateError('Risposta di avanzamento Drive non valida');
+        if (next <= offset || next > end + 1) {
+          throw StateError('Risposta di avanzamento Drive non valida');
+        }
         offset = next;
       }
       throw StateError('Drive non ha confermato il completamento');
@@ -104,7 +152,10 @@ class ResumableDriveUpload {
 
   void _validateSession(Uri uri) {
     final host = uri.host.toLowerCase();
-    if (uri.scheme != 'https' || (host != 'googleapis.com' && !host.endsWith('.googleapis.com')) || uri.userInfo.isNotEmpty || uri.hasPort && uri.port != 443) {
+    if (uri.scheme != 'https' ||
+        (host != 'googleapis.com' && !host.endsWith('.googleapis.com')) ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort && uri.port != 443) {
       throw const FormatException('URL sessione Drive non valido');
     }
   }
@@ -112,15 +163,21 @@ class ResumableDriveUpload {
   int _nextOffset(String? range, int total) {
     if (range == null) return 0;
     final match = RegExp(r'^bytes=0-(\d+)$').firstMatch(range);
-    if (match == null) throw const FormatException('Intervallo Drive non valido');
+    if (match == null) {
+      throw const FormatException('Intervallo Drive non valido');
+    }
     final next = int.parse(match.group(1)!) + 1;
-    if (next > total) throw const FormatException('Intervallo Drive fuori limite');
+    if (next > total) {
+      throw const FormatException('Intervallo Drive fuori limite');
+    }
     return next;
   }
 
   String _fileId(String body) {
     final decoded = jsonDecode(body);
-    if (decoded is! Map<String, dynamic> || decoded['id'] is! String || (decoded['id'] as String).isEmpty) {
+    if (decoded is! Map<String, dynamic> ||
+        decoded['id'] is! String ||
+        (decoded['id'] as String).isEmpty) {
       throw const FormatException('Risposta Drive priva di identificativo');
     }
     return decoded['id'] as String;
