@@ -62,4 +62,4 @@ Il client HTTP sperimentale applica la policy di rete e segnala l'annullamento d
 - Test mirati senza risolvere nuovamente le dipendenze: `docker compose run --rm flutter flutter test --no-pub test/NOME_test.dart`.
 - Build debug al prossimo traguardo: `docker compose run --rm android`.
 - L'APK di build è in `build/app/outputs/flutter-apk/app-debug.apk`; le copie di prova nella stessa directory sono ignorate da Git.
-- Setup OAuth, ID web, SHA-1 della chiave debug e trasferimento tra PC sono spiegati in `README.md`. Non eliminare i volumi Docker; la chiave debug persistente serve per aggiornare l'app e mantenere valida la registrazione OAuth.
+- Setup OAuth, ID web e SHA-1 della chiave debug sono nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md); il trasferimento tra PC è spiegato nel `README.md`. Non eliminare i volumi Docker; la chiave debug persistente serve per aggiornare l'app e mantenere valida la registrazione OAuth.

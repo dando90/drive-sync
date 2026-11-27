@@ -6,7 +6,7 @@ DriveSync punta nel lungo periodo a diventare un'app universale di sincronizzazi
 
 ## Priorità attuale: MVP Android ↔ Google Drive
 
-Completare e verificare prima la sincronizzazione Android/Drive richiesta: accesso e selezione cartelle, tre direzioni, rete e roaming per coppia con fallback globale, sincronizzazione manuale e periodica, trasferimenti recuperabili, conflitti, eliminazioni e storico affidabile. Le prove con Drive e Pixel reali richiedono la configurazione OAuth personale. L'app non è ancora pronta per sincronizzare file reali: vedere `PROJECT_STATUS.md` per lo stato aggiornato.
+Completare e verificare prima la sincronizzazione Android/Drive richiesta: accesso e selezione cartelle, tre direzioni, rete e roaming per coppia con fallback globale, sincronizzazione manuale e periodica, trasferimenti recuperabili, conflitti, eliminazioni e storico affidabile. Le prove con Drive e Pixel reali richiedono la [configurazione OAuth personale](docs/GOOGLE_CLOUD_SETUP.md). L'app non è ancora pronta per sincronizzare file reali: vedere `PROJECT_STATUS.md` per lo stato aggiornato.
 
 ## Valutazione dell'architettura attuale
 

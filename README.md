@@ -27,14 +27,9 @@ La tabella indica il supporto dichiarato dalle librerie, non piattaforme già im
 | Rete e background | Monitor rete attuale Android; schedulazione periodica ancora da implementare. Le altre piattaforme richiederanno adattatori e rispettivi vincoli di sistema. |
 | HTTP e impronte | `http` e `crypto` sono usati dalla logica Dart; autenticazione e accesso alle risorse rimangono separati. |
 
-## Configurazione Google Cloud per la prova del browser
+## Configurazione Google Cloud
 
-1. Creare un progetto Google Cloud e abilitare Google Drive API.
-2. Configurare la schermata di consenso OAuth, aggiungere lo scope `https://www.googleapis.com/auth/drive` e, se l'app è in modalità test, aggiungere il proprio account tra gli utenti di test. Lo scope concede accesso completo a Drive ed è classificato da Google come limitato; la pubblicazione può richiedere verifiche aggiuntive.
-3. Creare un client OAuth Android con package `it.drivesync.drivesync` e impronta SHA-1 del certificato che firma l'APK. Il certificato di debug viene generato nell'ambiente di build; ottenere la sua impronta con `keytool -list -v -keystore <percorso-debug.keystore> -alias androiddebugkey` (la password predefinita del keystore di debug è `android`). Per un APK firmato diversamente serve registrare anche la relativa impronta.
-4. Creare anche un client OAuth di tipo applicazione web nello stesso progetto. Inserire il suo **ID pubblico** nell'app quando richiesto, oppure passarlo alla build tramite `--dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`. Non inserire client secret, password o token nell'app, nel repository o in chat.
-
-L'accesso interattivo e il primo caricamento vanno ancora verificati su dispositivo.
+Seguire la [guida Google Cloud e OAuth](docs/GOOGLE_CLOUD_SETUP.md), che distingue lo stato noto dai passaggi manuali e riporta i collegamenti diretti alla console e alla documentazione ufficiale. L'app richiede accesso Drive ampio; l'accesso interattivo e il primo caricamento vanno ancora verificati su dispositivo.
 
 ## Primo caricamento di prova
 
@@ -44,9 +39,9 @@ Usare una cartella locale dedicata con un piccolo file non vuoto e una cartella 
 
 Con Flutter e Android SDK installati: `flutter pub get`, `flutter analyze`, `flutter test`, quindi `flutter build apk --debug --dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`.
 
-Con Docker Desktop avviato, `docker compose run --rm flutter` esegue analisi e test; `docker compose run --rm android` crea una build debug senza client OAuth. Per includere l'ID web, usare `docker compose run --rm android flutter build apk --debug --dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`. L'APK è prodotto in `build/app/outputs/flutter-apk/app-debug.apk`. I volumi Docker conservano le cache delle dipendenze; per provare l'interfaccia e i permessi serve un dispositivo o emulatore Android.
+Con Docker Desktop avviato, `docker compose run --rm flutter` esegue analisi e test; `docker compose run --rm android` crea una build debug senza ID web incorporato, configurabile nell'app. L'APK è prodotto in `build/app/outputs/flutter-apk/app-debug.apk`. I volumi Docker conservano le cache delle dipendenze; per provare l'interfaccia e i permessi serve un dispositivo o emulatore Android. Per incorporare l'ID web nella build vedere la [guida OAuth](docs/GOOGLE_CLOUD_SETUP.md#9-configurazione-flutter-già-presente).
 
-Compose conserva il keystore di debug nel volume android_debug. Dopo la prima build, leggere la relativa impronta con `docker compose run --rm android keytool -list -v -keystore /root/.android/debug.keystore -alias androiddebugkey -storepass android` e registrarla nel client OAuth Android. Eliminare il volume rigenera il keystore e richiede la registrazione della nuova impronta.
+Compose conserva il keystore di debug nel volume `android_debug`; eliminare il volume comporta la rigenerazione della chiave e richiede una nuova configurazione OAuth. La [guida OAuth](docs/GOOGLE_CLOUD_SETUP.md#verifica-del-certificato-nel-container-docker) spiega come verificare l'impronta.
 
 ## Roadmap
 
