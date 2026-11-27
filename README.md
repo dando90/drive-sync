@@ -8,10 +8,10 @@ DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Andro
 
 - `lib/sync`: pianificazione delle operazioni, contratti degli archivi e motore preliminare. Il motore richiede implementazioni concrete degli archivi e uno storico persistente prima di poter operare su file reali.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
-- `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale e non è ancora verificata su dispositivo.
+- `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
 - `lib/drive`: autenticazione Google interattiva, lettura paginata delle cartelle, inventario ricorsivo sperimentale e componenti isolati per upload e download riprendibili. Non sono ancora collegati all'app; l'upload non gestisce ancora i file vuoti. La navigazione richiede una configurazione OAuth personale e non è ancora stata verificata su un dispositivo.
 
-Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta è negata.
+Il pianificatore non elimina file presenti solo nella destinazione alla prima sincronizzazione. Le eliminazioni successive seguono la direzione configurata; una cancellazione concorrente a una modifica genera un conflitto. In caso di modifiche concorrenti vince la data più recente; date identiche con contenuti diversi generano un conflitto. La rete della coppia prevale su quella generale; una rete sconosciuta o una VPN è negata per precauzione. Il monitor di rete è sperimentale e non è ancora collegato ai trasferimenti effettivi.
 
 ## Configurazione Google Cloud per la prova del browser
 

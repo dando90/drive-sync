@@ -1,4 +1,5 @@
 import 'package:drivesync/platform/android_tree_scanner.dart';
+import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +16,8 @@ void main() {
         (call) async => [
               {
                 'path': 'folder/a',
+                'uri': 'content://test/document/a',
+                'size': 3,
                 'sha256': 'a' * 64,
                 'modifiedMillis': 1700000000000
               },
@@ -25,11 +28,37 @@ void main() {
     expect(result.single.version.fingerprint, 'a' * 64);
   });
 
+  test('reads bounded bytes with the original file metadata', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'readChunk');
+      expect(call.arguments['offset'], 1);
+      expect(call.arguments['size'], 3);
+      return Uint8List.fromList([2, 3]);
+    });
+    final file = AndroidScannedFile(
+      path: 'a',
+      uri: 'content://test/document/a',
+      size: 3,
+      version: FileVersion(
+          fingerprint: 'a' * 64,
+          modifiedAt:
+              DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true)),
+    );
+    final source = AndroidUploadSource(file, channel: channel);
+    expect(await source.read(1, 2), [2, 3]);
+    await expectLater(source.read(2, 2), throwsRangeError);
+  });
   test('does not accept missing or duplicate metadata', () async {
     messenger.setMockMethodCallHandler(
         channel,
         (call) async => [
-              {'path': 'a', 'sha256': 'bad', 'modifiedMillis': 0},
+              {
+                'path': 'a',
+                'uri': 'content://test/document/a',
+                'size': 3,
+                'sha256': 'bad',
+                'modifiedMillis': 0
+              },
             ]);
     await expectLater(
         AndroidTreeScanner(channel: channel).scan('content://tree/id'),

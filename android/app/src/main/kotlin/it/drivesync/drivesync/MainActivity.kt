@@ -7,15 +7,20 @@ import java.util.concurrent.Executors
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "it.drivesync/folders"
     private val selectFolder = 1001
     private var pending: MethodChannel.Result? = null
     private val scannerExecutor = Executors.newSingleThreadExecutor()
+    private var networkMonitor: NetworkMonitor? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        networkMonitor = NetworkMonitor(this).also {
+            EventChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/network").setStreamHandler(it)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 if (call.method == "scanTree") {
@@ -29,6 +34,24 @@ class MainActivity : FlutterActivity() {
                                 runOnUiThread { result.success(files) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("scan_failed", e.message, null) }
+                            }
+                        }
+                    }
+                } else if (call.method == "readChunk") {
+                    val rawUri = call.argument<String>("uri")
+                    val offset = call.argument<Number>("offset")?.toLong()
+                    val count = call.argument<Number>("count")?.toInt()
+                    val size = call.argument<Number>("size")?.toLong()
+                    val modified = call.argument<Number>("modifiedMillis")?.toLong()
+                    if (rawUri == null || offset == null || count == null || size == null || modified == null) {
+                        result.error("invalid_read", "Parametri lettura non validi", null)
+                    } else {
+                        scannerExecutor.execute {
+                            try {
+                                val bytes = SafReader(contentResolver).read(Uri.parse(rawUri), offset, count, size, modified)
+                                runOnUiThread { result.success(bytes) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("read_failed", e.message, null) }
                             }
                         }
                     }
@@ -54,6 +77,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        networkMonitor?.close()
         scannerExecutor.shutdownNow()
         super.onDestroy()
     }
