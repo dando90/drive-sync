@@ -140,7 +140,7 @@ La gestione completa di revoca, cambio account, limiti API e rinnovo per le atti
 - [ ] Confermare client Web e configurare il suo ID pubblico.
 - [x] Compilare l'APK debug sperimentale nel container.
 - [x] L'utente ha installato l'APK precedente, effettuato l'accesso e caricato un file; l'anteprima successiva ha mostrato i due rimanenti.
-- [ ] Installare la nuova build e provare il caricamento da una coppia bidirezionale seguendo il [README](../README.md#primo-caricamento-di-prova); verificare su Drive nome e contenuto.
+- [ ] Installare la nuova build e provare il caricamento da una coppia bidirezionale seguendo la [guida di sviluppo](DEVELOPMENT.md#primo-caricamento-di-prova); verificare su Drive nome e contenuto.
 - [ ] In futuro, quando implementati, verificare download, modifica ed eliminazione di file di prova, sincronizzazione incrementale, backoff e conflitti. La Changes API non è attualmente integrata: la scelta del meccanismo rimane da valutare.
 - [ ] Verificare riavvio, uscita, cambio account, revoca e riautorizzazione.
 - [ ] Eseguire analisi statica e test secondo le istruzioni del repository. Aggiornare la documentazione e lo stato del progetto con risultati effettivi, non presunti.

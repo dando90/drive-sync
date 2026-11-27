@@ -8,13 +8,13 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 
 ## Stato effettivo
 
-- Repository locale Git inizializzato su `main`; vedere `git log --oneline`. Nessun push GitHub.
+- Repository locale Git inizializzato su `main`; `origin` punta a `https://github.com/dando90/drive-sync.git`. Nessun push GitHub eseguito dall'assistente.
 - Progetto Flutter con scaffold Android/iOS, Dockerfile/Compose, istruzioni OAuth, configurazione coppie e policy, selettore SAF e scansione Android in sola lettura.
 - L'utente ha provato sul telefono l'APK `build/app/outputs/flutter-apk/drivesync-scansione-debug.apk`: la scansione di una cartella scelta ha restituito il numero di file atteso. Non equivale a una verifica completa dei provider o dei trasferimenti.
-- Esiste un'anteprima di sincronizzazione in sola lettura con associazione all'account Google, inventario Drive, rilevamento conflitti file/cartella e documenti non supportati. L'utente ha riferito che l'accesso e l'anteprima con tre file hanno funzionato con Drive reale; il caricamento non è ancora stato verificato. La gestione delle cartelle vuote è ancora incompleta.
+- Esiste un'anteprima di sincronizzazione in sola lettura con associazione all'account Google, inventario Drive, rilevamento conflitti file/cartella e documenti non supportati. L'utente ha riferito che accesso, anteprima e primo caricamento hanno funzionato con Drive reale. La gestione delle cartelle vuote è ancora incompleta.
 - Motore di confronto, monitor rete Android, lettura locale a blocchi, storico, protocolli di upload/download riprendibili, sessioni di upload cifrate e relativi test esistono in forma parziale. Diversi componenti non sono ancora collegati al flusso effettivo.
 - **La prova manuale sperimentale di upload di un file nuovo è stata verificata dall'utente con Drive reale:** su tre file ha caricato un file tramite coppia telefono→Drive e l'anteprima successiva mostrava correttamente solo gli altri due. Non esiste ancora la sincronizzazione completa né pianificazione periodica. Usare solo file e cartelle di prova.
-- L'utente ha poi riferito che un file già caricato con un'altra coppia compariva con «Nessuna operazione» e il pulsante di ripresa; premendolo l'app ha rifiutato il duplicato. L'anteprima ora offre la ripresa solo se l'ID Drive corrisponde alla prenotazione della stessa coppia; la modifica richiede verifica sul telefono. Le coppie ricreate hanno uno storico nuovo: la definizione iniziale di uno storico per i file identici e la gestione sicura delle successive eliminazioni restano da implementare.
+- L'utente ha poi riferito che un file già caricato con un'altra coppia compariva con «Nessuna operazione» e il pulsante di ripresa; premendolo l'app ha rifiutato il duplicato. L'anteprima ora offre la ripresa solo se l'ID Drive corrisponde alla prenotazione della stessa coppia; l'utente ha confermato sul telefono che il file già presente non compare più. Le coppie ricreate hanno uno storico nuovo: la definizione iniziale di uno storico per i file identici e la gestione sicura delle successive eliminazioni restano da implementare.
 - La build Android raggruppata dopo il refactoring, le cartelle vuote e l'aggiunta di SQLite è riuscita. L'APK risultante non è stato installato né verificato con OAuth e Drive reali. I volumi Docker mantengono SDK, NDK, Gradle, pub e keystore debug. L'utente preferisce evitare build APK dopo ogni piccola modifica.
 
 ## Priorità e questioni tecniche
@@ -63,4 +63,4 @@ Il client HTTP sperimentale applica la policy di rete e segnala l'annullamento d
 - Test mirati senza risolvere nuovamente le dipendenze: `docker compose run --rm flutter flutter test --no-pub test/NOME_test.dart`.
 - Build debug al prossimo traguardo: `docker compose run --rm android`.
 - L'APK di build è in `build/app/outputs/flutter-apk/app-debug.apk`; le copie di prova nella stessa directory sono ignorate da Git.
-- Setup OAuth, ID web e SHA-1 della chiave debug sono nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md); il trasferimento tra PC è spiegato nel `README.md`. Non eliminare i volumi Docker; la chiave debug persistente serve per aggiornare l'app e mantenere valida la registrazione OAuth.
+- Setup OAuth, ID web e SHA-1 della chiave debug sono nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md); il trasferimento tra PC è nella [guida di sviluppo](docs/DEVELOPMENT.md). Non eliminare i volumi Docker; la chiave debug persistente serve per aggiornare l'app e mantenere valida la registrazione OAuth.

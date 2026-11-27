@@ -1,5 +1,13 @@
 # Istruzioni del progetto DriveSync
 
+## Documentazione da consultare
+
+- `README.md`: presentazione pubblica, stato e punti di accesso alla documentazione.
+- `PROJECT_STATUS.md`: stato aggiornato, prove effettuate e prossime attività; leggerlo all'inizio di una sessione e aggiornarlo ai traguardi.
+- `ROADMAP.md`: visione futura e passi per separare i provider di archiviazione.
+- `docs/DEVELOPMENT.md`: architettura, comandi di sviluppo, test, build e trasferimento dell'ambiente Docker.
+- `docs/GOOGLE_CLOUD_SETUP.md`: configurazione OAuth e collaudo con Google Drive; consultarlo per attività pertinenti.
+
 ## Obiettivo e piattaforme
 
 - DriveSync è un'app Flutter per sincronizzare coppie di cartelle locali e Google Drive, con direzione bidirezionale, locale → Drive o Drive → locale per ogni coppia.

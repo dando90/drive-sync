@@ -1,89 +1,32 @@
 # DriveSync
 
-> **Prototipo incompleto.** Consente una prova manuale di caricamento di un singolo file nuovo. L'utente riferisce un caricamento riuscito su Drive e un'anteprima successiva corretta. La sincronizzazione completa non è ancora disponibile: usare solo cartelle e file di prova.
+DriveSync è un prototipo Flutter per sincronizzare cartelle tra Android e Google Drive. Il progetto è pensato per evolvere verso più piattaforme e provider di archiviazione.
 
-DriveSync è un'app Flutter per la futura sincronizzazione di cartelle tra Android e Google Drive. Include un selettore Android con permesso persistente, scansione locale, navigazione Drive, coppie configurabili, anteprima e una prova sperimentale di caricamento manuale. La sincronizzazione completa e periodica non è ancora attiva.
+> **Stato: prototipo sperimentale.** La sincronizzazione completa non è ancora disponibile. Usare soltanto file e cartelle di prova, non dati importanti.
 
-## Architettura
+## Cosa funziona oggi
 
-- `lib/sync`: pianificazione, contratti degli archivi e motore preliminare. Lo storico usa SQLite. La prova manuale usa un blocco Android valido solo nello stesso processo; il blocco SQLite persistente non è ancora collegato e richiede una procedura di recupero per la sincronizzazione futura.
-- `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
-- `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
-- `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; file vuoti e download non sono ancora supportati. Un primo caricamento con OAuth e Drive è stato verificato dall'utente su dispositivo.
+- Selezione di cartelle locali Android e cartelle Google Drive, con più coppie configurabili.
+- Anteprima delle operazioni e preferenze di rete generali o per coppia.
+- Caricamento manuale sperimentale di un singolo file nuovo e non vuoto, direttamente nella cartella selezionata. Un primo caricamento e l'anteprima successiva sono stati provati su un dispositivo Android.
 
-Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. La prova interrompe la richiesta al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione va verificata sul dispositivo.
+L'accesso a Drive richiede il consenso dell'utente allo scope completo `drive`, classificato da Google come limitato. La configurazione OAuth personale è descritta nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md).
 
-## Compatibilità delle dipendenze
+## Cosa manca
 
-La tabella indica il supporto dichiarato dalle librerie, non piattaforme già implementate o testate dall'app. L'MVP rimane Android.
+Il download, l'aggiornamento e l'eliminazione dei file, la sincronizzazione bidirezionale completa, le sottocartelle nel trasferimento di prova e le attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
 
-| Componente | Stato e portabilità |
-| --- | --- |
-| Filesystem e selezione cartelle | L'adattatore attuale usa SAF Android; iOS e desktop richiederanno adattatori e permessi propri dietro le stesse porte. |
-| [google_sign_in](https://pub.dev/packages/google_sign_in) | Supporta Android, iOS e macOS; Windows e Linux richiederanno un diverso adattatore OAuth. |
-| [sqflite](https://pub.dev/packages/sqflite) | SQLite nativo su Android, iOS e macOS; Windows e Linux possono usare l'adattatore `sqflite_common_ffi`, da integrare e verificare in futuro. |
-| [shared_preferences](https://pub.dev/packages/shared_preferences) | Supporta le cinque piattaforme previste, ma è destinato solo a impostazioni non critiche; non garantisce la durabilità richiesta dallo storico. |
-| [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage) | Supporta le cinque piattaforme previste; chiavi, portachiavi e requisiti di sistema vanno verificati separatamente per ogni porting. |
-| Rete e background | Monitor rete attuale Android; schedulazione periodica ancora da implementare. Le altre piattaforme richiederanno adattatori e rispettivi vincoli di sistema. |
-| HTTP e impronte | `http` e `crypto` sono usati dalla logica Dart; autenticazione e accesso alle risorse rimangono separati. |
+## Provare il progetto
 
-## Configurazione Google Cloud
+Servono Flutter e Android SDK oppure Docker, un dispositivo o emulatore Android e una configurazione Google Cloud personale. L'APK debug può essere generato con `docker compose run --rm android` e si trova in `build/app/outputs/flutter-apk/app-debug.apk`.
 
-Seguire la [guida Google Cloud e OAuth](docs/GOOGLE_CLOUD_SETUP.md), che distingue lo stato noto dai passaggi manuali e riporta i collegamenti diretti alla console e alla documentazione ufficiale. L'app richiede accesso Drive ampio; accesso interattivo e primo caricamento sono stati provati dall'utente sul dispositivo.
+Per configurazione, build, test e precauzioni della prima prova, consultare:
 
-## Primo caricamento di prova
+- [Guida allo sviluppo e al collaudo](docs/DEVELOPMENT.md)
+- [Configurazione Google Cloud e OAuth](docs/GOOGLE_CLOUD_SETUP.md)
+- [Roadmap e obiettivi multipiattaforma](ROADMAP.md)
+- [Stato dettagliato del progetto](PROJECT_STATUS.md)
 
-Usare una cartella locale dedicata con un piccolo file non vuoto e una cartella Drive di prova vuota. Disattivare i dati mobili sul telefono per questa prima verifica. Configurare OAuth come sopra, avviare l'app, aggiungere una coppia selezionando le due cartelle e scegliere «Dal telefono a Drive» o «Bidirezionale». Aprire l'anteprima, accedere con Google e scegliere «Carica / riprendi» accanto al file direttamente nella cartella locale selezionata. Tenere l'app aperta e il telefono attivo. Verificare su Google Drive nome e contenuto del file. L'app non sostituisce intenzionalmente file esistenti; una creazione contemporanea con lo stesso nome da un altro client può causare duplicati e viene segnalata. Il test non comprende sottocartelle, file vuoti, download, eliminazioni o attività in background. La scelta «Bidirezionale» non abilita ancora la sincronizzazione completa in entrambe le direzioni.
+## Piattaforme
 
-## Analisi, test e build
-
-Con Flutter e Android SDK installati: `flutter pub get`, `flutter analyze`, `flutter test`, quindi `flutter build apk --debug --dart-define=GOOGLE_WEB_CLIENT_ID=<id-client-web>`.
-
-Con Docker Desktop avviato, `docker compose run --rm flutter` esegue analisi e test; `docker compose run --rm android` crea una build debug senza ID web incorporato, configurabile nell'app. L'APK è prodotto in `build/app/outputs/flutter-apk/app-debug.apk`. I volumi Docker conservano le cache delle dipendenze; per provare l'interfaccia e i permessi serve un dispositivo o emulatore Android. Per incorporare l'ID web nella build vedere la [guida OAuth](docs/GOOGLE_CLOUD_SETUP.md#9-configurazione-flutter-già-presente).
-
-Compose conserva il keystore di debug nel volume `android_debug`; eliminare il volume comporta la rigenerazione della chiave e richiede una nuova configurazione OAuth. La [guida OAuth](docs/GOOGLE_CLOUD_SETUP.md#verifica-del-certificato-nel-container-docker) spiega come verificare l'impronta.
-
-## Roadmap
-
-La visione futura e l'audit degli accoppiamenti del progetto sono in [ROADMAP.md](ROADMAP.md). Le istruzioni operative sono in [AGENTS.md](AGENTS.md) e lo stato di ripresa in [PROJECT_STATUS.md](PROJECT_STATUS.md).
-
-## Lavoro ancora necessario
-
-- Completare la gestione dei permessi revocati e la pulizia dello storico delle coppie eliminate o riconfigurate.
-- Collegare e completare le scansioni ricorsive, gli archivi reali, i trasferimenti riprendibili e lo storico persistente; gestire le cartelle vuote e segnalare i documenti nativi Google.
-- Applicare le politiche di rete durante i trasferimenti, pianificare il lavoro periodico Android e mostrare avanzamento, errori e conflitti.
-- Verificare accesso Google, selezione cartelle e sincronizzazione su dispositivo reale; implementare e provare separatamente l'accesso ai file e il background su iOS/macOS.
-
-Le sessioni di upload sono progettate per essere conservate cifrate tramite l'archivio sicuro della piattaforma. Su Android il backup automatico dell'app è disabilitato per evitare il ripristino di dati cifrati senza la chiave originale; configurazioni e stato non vengono quindi ripristinati automaticamente su un altro dispositivo. Non inserire credenziali, keystore o token nel repository.
-
-
-
-## Trasferimento su un altro computer
-
-Copiare l'intera cartella del progetto, inclusa `.git` e ogni modifica non ancora committata. Installare Docker Desktop sul nuovo computer. Le immagini e i volumi possono essere ricreati scaricandoli, oppure esportati per evitare nuovi download. Attendere che le build siano terminate prima di copiare i volumi.
-
-In PowerShell, creare una cartella di backup esterna al progetto e salvare l'immagine e i volumi (controllare i nomi effettivi con `docker volume ls`):
-
-```powershell
-$backupDir = 'C:\DriveSyncBackup'
-New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-docker save -o "$backupDir\flutter-image.tar" ghcr.io/cirruslabs/flutter:stable
-$volumes = @('drivesync_pub_cache', 'drivesync_gradle_cache', 'drivesync_android_sdk', 'drivesync_android_debug')
-foreach ($volume in $volumes) {
-  docker run --rm --mount "type=volume,src=$volume,dst=/data,readonly" --mount "type=bind,src=$backupDir,dst=/backup" ghcr.io/cirruslabs/flutter:stable tar -czf "/backup/$volume.tar.gz" -C /data .
-}
-```
-
-Sul nuovo computer, copiare la cartella di backup e, dopo aver verificato che i volumi di destinazione non esistano o siano vuoti, importarli:
-
-```powershell
-$backupDir = 'C:\DriveSyncBackup'
-docker load -i "$backupDir\flutter-image.tar"
-$volumes = @('drivesync_pub_cache', 'drivesync_gradle_cache', 'drivesync_android_sdk', 'drivesync_android_debug')
-foreach ($volume in $volumes) {
-  docker volume create $volume
-  docker run --rm --mount "type=volume,src=$volume,dst=/data" --mount "type=bind,src=$backupDir,dst=/backup,readonly" ghcr.io/cirruslabs/flutter:stable tar -xzf "/backup/$volume.tar.gz" -C /data
-}
-```
-
-Il volume `android_debug` contiene la chiave di firma: proteggere il backup. Questa procedura trasferisce le cache Docker, non le credenziali o le configurazioni Google Cloud, che vanno conservate separatamente. Trasferire volumi tra sistemi con architetture CPU diverse può richiedere il riscaricamento delle dipendenze appropriate.
+L'MVP viene sviluppato e verificato su Android. iOS, Windows, macOS e Linux sono obiettivi futuri e richiedono adattatori, build e verifiche specifici; non sono attualmente supportati.
