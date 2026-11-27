@@ -48,6 +48,10 @@ Il componente `DriveLookup` risolve la radice dell'account, cerca tutti i file c
 
 Il coordinatore sperimentale per caricare un file nuovo verifica identità, collisioni, contenuto e storico; sette test mirati e analisi mirata sono passati, inclusi recupero dopo risposta persa e collisione durante il trasferimento. Il flusso non è ancora collegato all'interfaccia né verificato con Drive reale. Una collisione concorrente può creare un duplicato prima di essere rilevata: non viene aggiornata la cronologia. Restano da risolvere il recupero del blocco abbandonato, le richieste in corso durante cambi rete e i test su dispositivo.
 
+## Ultimo progresso: interruzione delle richieste
+
+Il client HTTP sperimentale applica la policy di rete e segnala l'annullamento delle richieste attive quando la rete diventa vietata. Analisi mirata e sei test su rete e client simulato passano. Non è ancora collegato all'upload né verificato con IO reale e su Android; il sistema può segnalare il cambio rete in ritardo, quindi non è una garanzia assoluta contro traffico mobile. Restano necessari integrazione, test reali e recupero sicuro del blocco prima dell'APK di trasferimento.
+
 ## Comandi utili
 
 - Analisi e test: `docker compose run --rm flutter`.

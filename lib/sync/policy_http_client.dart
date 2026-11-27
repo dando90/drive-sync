@@ -1,0 +1,86 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+
+import 'network_gate.dart';
+import 'sync_planner.dart';
+
+/// Experimental client for buffered requests. The underlying client must
+/// support AbortableRequest (the Android IO client does). Network events are
+/// best effort: the OS may report a transition after it has occurred.
+class PolicyHttpClient extends http.BaseClient {
+  PolicyHttpClient(this._inner, this._gate, this._global, this._pair);
+
+  final http.Client _inner;
+  final NetworkGate _gate;
+  final NetworkPolicy _global;
+  final NetworkPolicy? _pair;
+  final _active = <Completer<void>, StreamSubscription<NetworkKind>>{};
+  bool _closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (_closed) throw StateError('Client chiuso');
+    if (request is! http.Request || request is http.Abortable) {
+      throw UnsupportedError('Richiesta HTTP non supportata');
+    }
+    if (!_gate.allows(_global, _pair)) throw StateError('Rete non consentita');
+
+    final abort = Completer<void>();
+    final subscription = _gate.changes.listen((_) {
+      if (!_gate.allows(_global, _pair) && !abort.isCompleted) abort.complete();
+    });
+    _active[abort] = subscription;
+    void cleanup() {
+      _active.remove(abort)?.cancel();
+    }
+
+    final copy =
+        http.AbortableRequest(
+            request.method,
+            request.url,
+            abortTrigger: abort.future,
+          )
+          ..headers.addAll(request.headers)
+          ..followRedirects = request.followRedirects
+          ..maxRedirects = request.maxRedirects
+          ..persistentConnection = request.persistentConnection
+          ..bodyBytes = request.bodyBytes;
+
+    try {
+      final response = await _inner.send(copy);
+      Stream<List<int>> forward() async* {
+        try {
+          yield* response.stream;
+        } finally {
+          cleanup();
+        }
+      }
+
+      return http.StreamedResponse(
+        forward(),
+        response.statusCode,
+        contentLength: response.contentLength,
+        request: request,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        reasonPhrase: response.reasonPhrase,
+      );
+    } catch (_) {
+      cleanup();
+      rethrow;
+    }
+  }
+
+  @override
+  void close() {
+    _closed = true;
+    for (final entry in _active.entries.toList()) {
+      if (!entry.key.isCompleted) entry.key.complete();
+      entry.value.cancel();
+    }
+    _active.clear();
+    _inner.close();
+  }
+}
