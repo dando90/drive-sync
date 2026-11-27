@@ -95,7 +95,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
         headers: _signIn.headers,
       );
       final preview = SyncPreview(
-        localScan: () => AndroidTreeScanner().scan(widget.pair.localTreeUri),
+        localScan: () async {
+          final snapshot = await AndroidTreeScanner().scanSnapshot(
+            widget.pair.localTreeUri,
+          );
+          return LocalSnapshot(
+            files: snapshot.files,
+            directories: snapshot.directories,
+          );
+        },
         driveScan: () => inventory.scan(widget.pair.driveFolderId),
         checksum: (file, allowed) =>
             resolver.resolve(file, networkPermitted: allowed),
@@ -159,6 +167,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage> {
               title: Text(item.path),
               subtitle: Text(_label(item.action)),
             ),
+          if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
+            const Text('Cartelle vuote non ancora sincronizzabili:'),
+            for (final path in _result!.emptyDirectoriesNotSynced) Text(path),
+          ],
           if (_result!.unsupported.isNotEmpty) ...[
             const Text(
               'Elementi Google non supportati, esclusi dalla valutazione:',

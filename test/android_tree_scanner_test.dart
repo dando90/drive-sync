@@ -12,22 +12,37 @@ void main() {
 
   test('decodes native metadata and digest', () async {
     messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => [
-              {
-                'path': 'folder/a',
-                'uri': 'content://test/document/a',
-                'size': 3,
-                'sha256': 'a' * 64,
-                'modifiedMillis': 1700000000000
-              },
-            ]);
-    final result =
-        await AndroidTreeScanner(channel: channel).scan('content://tree/id');
+      channel,
+      (call) async => [
+        {
+          'path': 'folder/a',
+          'uri': 'content://test/document/a',
+          'size': 3,
+          'sha256': 'a' * 64,
+          'modifiedMillis': 1700000000000,
+        },
+      ],
+    );
+    final result = await AndroidTreeScanner(
+      channel: channel,
+    ).scan('content://tree/id');
     expect(result.single.path, 'folder/a');
     expect(result.single.version.fingerprint, 'a' * 64);
   });
 
+  test('returns empty directories separately from files', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {'type': 'directory', 'path': 'empty'},
+      ],
+    );
+    final snapshot = await AndroidTreeScanner(
+      channel: channel,
+    ).scanSnapshot('content://tree/id');
+    expect(snapshot.files, isEmpty);
+    expect(snapshot.directories, ['empty']);
+  });
   test('reads bounded bytes with the original file metadata', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'readChunk');
@@ -40,9 +55,12 @@ void main() {
       uri: 'content://test/document/a',
       size: 3,
       version: FileVersion(
-          fingerprint: 'a' * 64,
-          modifiedAt:
-              DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true)),
+        fingerprint: 'a' * 64,
+        modifiedAt: DateTime.fromMillisecondsSinceEpoch(
+          1700000000000,
+          isUtc: true,
+        ),
+      ),
     );
     final source = AndroidUploadSource(file, channel: channel);
     expect(await source.read(1, 2), [2, 3]);
@@ -50,18 +68,20 @@ void main() {
   });
   test('does not accept missing or duplicate metadata', () async {
     messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => [
-              {
-                'path': 'a',
-                'uri': 'content://test/document/a',
-                'size': 3,
-                'sha256': 'bad',
-                'modifiedMillis': 0
-              },
-            ]);
+      channel,
+      (call) async => [
+        {
+          'path': 'a',
+          'uri': 'content://test/document/a',
+          'size': 3,
+          'sha256': 'bad',
+          'modifiedMillis': 0,
+        },
+      ],
+    );
     await expectLater(
-        AndroidTreeScanner(channel: channel).scan('content://tree/id'),
-        throwsFormatException);
+      AndroidTreeScanner(channel: channel).scan('content://tree/id'),
+      throwsFormatException,
+    );
   });
 }

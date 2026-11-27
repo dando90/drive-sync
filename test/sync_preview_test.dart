@@ -24,7 +24,9 @@ void main() {
   test('plans local upload without changing history', () async {
     final history = History();
     final preview = SyncPreview(
-      localScan: () async => [StoredFile(path: 'folder/a', version: version)],
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: 'folder/a', version: version)],
+      ),
       driveScan: () async =>
           const DriveInventoryResult(files: [], unsupported: []),
       checksum: (_, __) async => 'unused',
@@ -45,7 +47,9 @@ void main() {
       final history = History()
         ..values['doc/old'] = PreviousVersions(local: version, cloud: version);
       final preview = SyncPreview(
-        localScan: () async => [StoredFile(path: 'doc/old', version: version)],
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'doc/old', version: version)],
+        ),
         driveScan: () async =>
             const DriveInventoryResult(files: [], unsupported: ['doc']),
         checksum: (_, __) async => 'unused',
@@ -64,7 +68,9 @@ void main() {
     'treats a local file and Drive folder at the same path as a conflict',
     () async {
       final preview = SyncPreview(
-        localScan: () async => [StoredFile(path: 'item', version: version)],
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'item', version: version)],
+        ),
         driveScan: () async => const DriveInventoryResult(
           files: [],
           unsupported: [],
@@ -86,9 +92,9 @@ void main() {
     'treats a Drive file and populated local directory as a conflict',
     () async {
       final preview = SyncPreview(
-        localScan: () async => [
-          StoredFile(path: 'item/child', version: version),
-        ],
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'item/child', version: version)],
+        ),
         driveScan: () async => DriveInventoryResult(
           files: [
             DriveBinaryFile(
@@ -114,13 +120,58 @@ void main() {
       expect(result.items.single.action, SyncAction.conflict);
     },
   );
+  test('treats a Drive file and empty local directory as a conflict', () async {
+    final preview = SyncPreview(
+      localScan: () async =>
+          const LocalSnapshot(files: [], directories: ['empty']),
+      driveScan: () async => DriveInventoryResult(
+        files: [
+          DriveBinaryFile(
+            id: 'id',
+            path: 'empty',
+            modifiedAt: DateTime.utc(2025),
+            size: 1,
+            sha256: 'b',
+          ),
+        ],
+        unsupported: const [],
+      ),
+      checksum: (_, __) async =>
+          throw StateError('should not download conflicting file'),
+      history: History(),
+    );
+    final result = await preview.inspect(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    expect(result.items.single.action, SyncAction.conflict);
+    expect(result.items.single.path, 'empty');
+  });
+  test('reports an empty directory that cannot yet be synchronized', () async {
+    final preview = SyncPreview(
+      localScan: () async =>
+          const LocalSnapshot(files: [], directories: ['empty']),
+      driveScan: () async =>
+          const DriveInventoryResult(files: [], unsupported: []),
+      checksum: (_, __) async => 'unused',
+      history: History(),
+    );
+    final result = await preview.inspect(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    expect(result.items, isEmpty);
+    expect(result.emptyDirectoriesNotSynced, ['Solo sul telefono: empty']);
+  });
   test('network denied during local scan prevents remote listing', () async {
     var allowed = true;
     var called = false;
     final preview = SyncPreview(
       localScan: () async {
         allowed = false;
-        return [];
+        return const LocalSnapshot(files: []);
       },
       driveScan: () async {
         called = true;
@@ -141,7 +192,9 @@ void main() {
   });
   test('invalid local paths abort preview', () async {
     final preview = SyncPreview(
-      localScan: () async => [StoredFile(path: '../unsafe', version: version)],
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: '../unsafe', version: version)],
+      ),
       driveScan: () async =>
           const DriveInventoryResult(files: [], unsupported: []),
       checksum: (_, __) async => 'unused',

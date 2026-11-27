@@ -8,10 +8,21 @@ class PreviewItem {
   final SyncAction action;
 }
 
+class LocalSnapshot {
+  const LocalSnapshot({required this.files, this.directories = const []});
+  final List<StoredFile> files;
+  final List<String> directories;
+}
+
 class SyncPreviewResult {
-  const SyncPreviewResult({required this.items, required this.unsupported});
+  const SyncPreviewResult({
+    required this.items,
+    required this.unsupported,
+    this.emptyDirectoriesNotSynced = const [],
+  });
   final List<PreviewItem> items;
   final List<String> unsupported;
+  final List<String> emptyDirectoriesNotSynced;
 }
 
 /// Plans actions from complete snapshots without mutating either side or history.
@@ -22,7 +33,7 @@ class SyncPreview {
     required this.checksum,
     required this.history,
   });
-  final Future<List<StoredFile>> Function() localScan;
+  final Future<LocalSnapshot> Function() localScan;
   final Future<DriveInventoryResult> Function() driveScan;
   final Future<String> Function(
     DriveBinaryFile file,
@@ -46,7 +57,8 @@ class SyncPreview {
       _validatePath(path);
     }
     final local = <String, FileVersion>{};
-    for (final file in await localScan()) {
+    final localSnapshot = await localScan();
+    for (final file in localSnapshot.files) {
       _validatePath(file.path);
       if (local.containsKey(file.path)) {
         throw StateError('Percorso locale duplicato: ${file.path}');
@@ -70,6 +82,12 @@ class SyncPreview {
     bool underAny(String path, Iterable<String> roots) =>
         roots.any((entry) => path == entry || path.startsWith('$entry/'));
     final localDirectories = <String>{};
+    for (final path in localSnapshot.directories) {
+      _validatePath(path);
+      if (local.containsKey(path) || !localDirectories.add(path)) {
+        throw StateError('Percorso locale duplicato: $path');
+      }
+    }
     for (final path in local.keys) {
       final parts = path.split('/');
       for (var i = 1; i < parts.length; i++) {
@@ -123,9 +141,40 @@ class SyncPreview {
       }
     }
     items.sort((a, b) => a.path.compareTo(b.path));
+    bool emptyDir(
+      String path,
+      Iterable<String> files,
+      Iterable<String> directories,
+    ) =>
+        !files.any((item) => item.startsWith('$path/')) &&
+        !directories.any((item) => item.startsWith('$path/'));
+    final remoteDirectories = inventory.directories.toSet();
+    final emptyWarnings = <String>[];
+    if (direction != SyncDirection.cloudToLocal) {
+      for (final path in localDirectories) {
+        if (emptyDir(path, local.keys, localDirectories) &&
+            !remoteDirectories.contains(path) &&
+            !underAny(path, unsupported) &&
+            !underAny(path, roots)) {
+          emptyWarnings.add('Solo sul telefono: $path');
+        }
+      }
+    }
+    if (direction != SyncDirection.localToCloud) {
+      for (final path in remoteDirectories) {
+        if (emptyDir(path, remoteEntries.keys, remoteDirectories) &&
+            !localDirectories.contains(path) &&
+            !underAny(path, unsupported) &&
+            !underAny(path, roots)) {
+          emptyWarnings.add('Solo su Drive: $path');
+        }
+      }
+    }
+    emptyWarnings.sort();
     return SyncPreviewResult(
       items: List.unmodifiable(items),
       unsupported: List.unmodifiable(unsupported.toList()..sort()),
+      emptyDirectoriesNotSynced: List.unmodifiable(emptyWarnings),
     );
   }
 

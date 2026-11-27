@@ -5,63 +5,90 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 
 class AndroidScannedFile extends StoredFile {
-  const AndroidScannedFile(
-      {required super.path,
-      required super.version,
-      required this.uri,
-      required this.size});
+  const AndroidScannedFile({
+    required super.path,
+    required super.version,
+    required this.uri,
+    required this.size,
+  });
   final String uri;
   final int size;
+}
+
+class AndroidTreeSnapshot {
+  const AndroidTreeSnapshot({required this.files, required this.directories});
+  final List<AndroidScannedFile> files;
+  final List<String> directories;
 }
 
 /// Read-only Android Storage Access Framework inventory. The native side hashes
 /// each file and fails the entire scan on errors or ambiguous directory names.
 class AndroidTreeScanner {
   AndroidTreeScanner({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('it.drivesync/folders');
+    : _channel = channel ?? const MethodChannel('it.drivesync/folders');
   final MethodChannel _channel;
 
-  Future<List<AndroidScannedFile>> scan(String treeUri) async {
-    final raw = await _channel
-        .invokeListMethod<Object?>('scanTree', {'treeUri': treeUri});
+  Future<List<AndroidScannedFile>> scan(String treeUri) async =>
+      (await scanSnapshot(treeUri)).files;
+
+  Future<AndroidTreeSnapshot> scanSnapshot(String treeUri) async {
+    final raw = await _channel.invokeListMethod<Object?>('scanTree', {
+      'treeUri': treeUri,
+    });
     if (raw == null) {
       throw const FormatException('Scansione locale non disponibile');
     }
     final result = <AndroidScannedFile>[];
+    final directories = <String>[];
     final names = <String>{};
     for (final entry in raw) {
-      if (entry is! Map ||
-          entry['path'] is! String ||
+      if (entry is! Map || entry['path'] is! String) {
+        throw const FormatException('Metadati locali non validi');
+      }
+      final path = entry['path'] as String;
+      if (path.isEmpty || !names.add(path)) {
+        throw const FormatException('Percorso locale vuoto o duplicato');
+      }
+      if (entry['type'] == 'directory') {
+        directories.add(path);
+        continue;
+      }
+      if ((entry['type'] != null && entry['type'] != 'file') ||
           entry['uri'] is! String ||
           entry['size'] is! int ||
           entry['sha256'] is! String ||
           entry['modifiedMillis'] is! int) {
-        throw const FormatException('Metadati locali non validi');
+        throw const FormatException('Metadati file locali non validi');
       }
-      final path = entry['path'] as String;
       final uri = entry['uri'] as String;
       final size = entry['size'] as int;
       final digest = entry['sha256'] as String;
       final modified = entry['modifiedMillis'] as int;
-      if (path.isEmpty ||
-          Uri.tryParse(uri)?.scheme != 'content' ||
+      if (Uri.tryParse(uri)?.scheme != 'content' ||
           size < 0 ||
           !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ||
-          modified <= 0 ||
-          !names.add(path)) {
+          modified <= 0) {
         throw const FormatException('File locale non valido o duplicato');
       }
-      result.add(AndroidScannedFile(
-        path: path,
-        uri: uri,
-        size: size,
-        version: FileVersion(
+      result.add(
+        AndroidScannedFile(
+          path: path,
+          uri: uri,
+          size: size,
+          version: FileVersion(
             fingerprint: digest,
-            modifiedAt:
-                DateTime.fromMillisecondsSinceEpoch(modified, isUtc: true)),
-      ));
+            modifiedAt: DateTime.fromMillisecondsSinceEpoch(
+              modified,
+              isUtc: true,
+            ),
+          ),
+        ),
+      );
     }
-    return result;
+    return AndroidTreeSnapshot(
+      files: List.unmodifiable(result),
+      directories: List.unmodifiable(directories),
+    );
   }
 }
 
@@ -69,7 +96,7 @@ class AndroidTreeScanner {
 /// checks modification time and size before and after each read.
 class AndroidUploadSource implements UploadSource {
   AndroidUploadSource(this.file, {MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('it.drivesync/folders');
+    : _channel = channel ?? const MethodChannel('it.drivesync/folders');
   final AndroidScannedFile file;
   final MethodChannel _channel;
 

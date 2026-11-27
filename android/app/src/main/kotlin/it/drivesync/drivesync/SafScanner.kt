@@ -39,6 +39,7 @@ class SafScanner(private val resolver: ContentResolver) {
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
                     val path = directory.prefix + name
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        result.add(mapOf("type" to "directory", "path" to path))
                         pending.add(Directory(id, "$path/"))
                         continue
                     }
@@ -67,7 +68,7 @@ class SafScanner(private val resolver: ContentResolver) {
                         check(current.moveToFirst() && current.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED) == expectedTime && current.requiredLong(DocumentsContract.Document.COLUMN_SIZE) == expectedSize) { "File modificato durante la scansione: $path" }
                     }
                     val hash = digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-                    result.add(mapOf("path" to path, "uri" to fileUri.toString(), "size" to expectedSize, "sha256" to hash, "modifiedMillis" to expectedTime))
+                    result.add(mapOf("type" to "file", "path" to path, "uri" to fileUri.toString(), "size" to expectedSize, "sha256" to hash, "modifiedMillis" to expectedTime))
                 }
             }
         }
