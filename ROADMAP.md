@@ -8,6 +8,14 @@ DriveSync punta nel lungo periodo a diventare un'app universale di sincronizzazi
 
 Completare e verificare prima la sincronizzazione Android/Drive richiesta: accesso e selezione cartelle, tre direzioni, rete e roaming per coppia con fallback globale, sincronizzazione manuale e periodica, trasferimenti recuperabili, conflitti, eliminazioni e storico affidabile. Le prove con Drive e Pixel reali richiedono la [configurazione OAuth personale](docs/GOOGLE_CLOUD_SETUP.md). L'app non è ancora pronta per sincronizzare file reali: vedere `PROJECT_STATUS.md` per lo stato aggiornato.
 
+## Obiettivo futuro: cartella Download su Android
+
+L'utente desidera poter copiare su Drive anche i file dell'intera cartella Download. Il selettore SAF attuale non consente di concedere accesso alla cartella Download principale su Android 11 e successivi; una sottocartella eventualmente selezionabile non comprende i file salvati direttamente in Download. Vedere le [restrizioni Android](https://developer.android.com/training/data-storage/shared/documents-files#access-restrictions).
+
+Valutare in seguito un adattatore Android per l'accesso all'archiviazione condivisa: confrontare le alternative disponibili e, se necessaria, l'autorizzazione esplicita [accesso a tutti i file](https://developer.android.com/training/data-storage/manage-all-files). Questa concede accesso più ampio e non elimina le restrizioni sulle cartelle private delle altre app; il selettore SAF conserva comunque i propri limiti. In caso di futura pubblicazione su Google Play, verificare i requisiti aggiornati e l'eventuale dichiarazione e approvazione previste dalla [policy Google Play](https://support.google.com/googleplay/android-developer/answer/10467955).
+
+Prima di implementare: definire con l'utente le regole della modalità backup, soprattutto la conservazione su Drive dei file eliminati dal telefono; isolare l'accesso Android dietro le porte di storage; gestire permessi mancanti o revocati senza interpretare scansioni incomplete come eliminazioni; testare trasferimenti, ripresa e modifiche concorrenti sul Pixel. L'accesso esteso non è attualmente implementato né richiesto dall'app.
+
 ## Valutazione dell'architettura attuale
 
 La direzione è **parzialmente compatibile** con la visione: il pianificatore usa modelli Dart e il contratto `FileStore` non dipende direttamente da Android o dagli SDK Google. I confini introdotti per filesystem, rete, autenticazione e segreti aiutano a sostituire gli adattatori. Queste basi non costituiscono ancora un motore universale completo.
