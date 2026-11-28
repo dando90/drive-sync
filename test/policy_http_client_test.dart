@@ -19,29 +19,76 @@ class PendingClient extends http.BaseClient {
 }
 
 void main() {
-  test('aborts a response stream when the network becomes disallowed', () async {
+  test('returns a 308 resumable-upload response to the caller', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
-      request.response.bufferOutput = false;
-      request.response.add(List.filled(65536, 65));
-      await request.response.flush();
+      await request.drain<void>();
+      request.response.statusCode = 308;
+      request.response.headers.set('Range', 'bytes=0-262143');
+      await request.response.close();
     });
     final events = StreamController<NetworkKind>(sync: true);
     final gate = NetworkGate(events.stream);
-    final client = PolicyHttpClient(http.Client(), gate, NetworkPolicy.wifiOnly, null);
+    final client = PolicyHttpClient(
+      http.Client(),
+      gate,
+      NetworkPolicy.wifiOnly,
+      null,
+    );
     events.add(NetworkKind.wifi);
-    final response = await client.send(http.Request('GET', Uri.http('127.0.0.1:${server.port}', '/')));
-    final iterator = StreamIterator(response.stream);
-    expect(await iterator.moveNext().timeout(const Duration(seconds: 10), onTimeout: () => throw StateError('first chunk timeout')), isTrue);
-    final next = iterator.moveNext().timeout(const Duration(seconds: 10), onTimeout: () => throw StateError('abort timeout'));
-    events.add(NetworkKind.mobile);
-    await expectLater(next, throwsA(isA<http.RequestAbortedException>()));
-    await iterator.cancel();
+    final response = await client.put(
+      Uri.http('127.0.0.1:${server.port}', '/'),
+      body: List<int>.filled(262144, 1),
+    );
+    expect(response.statusCode, 308);
+    expect(response.headers['range'], 'bytes=0-262143');
     client.close();
     await gate.dispose();
     await events.close();
     await server.close(force: true);
   });
+  test(
+    'aborts a response stream when the network becomes disallowed',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.bufferOutput = false;
+        request.response.add(List.filled(65536, 65));
+        await request.response.flush();
+      });
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final client = PolicyHttpClient(
+        http.Client(),
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      events.add(NetworkKind.wifi);
+      final response = await client.send(
+        http.Request('GET', Uri.http('127.0.0.1:${server.port}', '/')),
+      );
+      final iterator = StreamIterator(response.stream);
+      expect(
+        await iterator.moveNext().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => throw StateError('first chunk timeout'),
+        ),
+        isTrue,
+      );
+      final next = iterator.moveNext().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => throw StateError('abort timeout'),
+      );
+      events.add(NetworkKind.mobile);
+      await expectLater(next, throwsA(isA<http.RequestAbortedException>()));
+      await iterator.cancel();
+      client.close();
+      await gate.dispose();
+      await events.close();
+      await server.close(force: true);
+    },
+  );
   test(
     'IO client aborts an actual in-flight request after a network change',
     () async {

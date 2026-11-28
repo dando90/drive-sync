@@ -1,0 +1,38 @@
+import 'package:flutter/services.dart';
+
+/// Presents storage access failures without exposing provider URIs or claiming
+/// whether the directory was deleted or its permission was revoked.
+String? localErrorMessage(Object error) {
+  if (error is! PlatformException) return null;
+  if (error.code == 'local_access_lost' || error.code == 'permission_denied') {
+    return 'Cartella locale non disponibile o autorizzazione revocata. Verifica che la cartella esista e selezionala nuovamente nelle impostazioni della coppia. Nessun file è stato eliminato da Drive.';
+  }
+  if (error.code == 'scan_failed' || error.code == 'read_failed') {
+    return 'Impossibile leggere la cartella o un file locale. Verifica che siano disponibili e che l’app abbia ancora accesso, poi riprova.';
+  }
+  return null;
+}
+
+/// Do not expose HTTP exceptions: resumable-session URLs are sensitive.
+String uploadErrorMessage(Object error) {
+  final local = localErrorMessage(error);
+  if (local != null) return local;
+  if (error is StateError) {
+    final message = error.message;
+    if (message == 'Rete non consentita' ||
+        message == 'Rete non consentita o app non attiva') {
+      return 'Rete non consentita o app non attiva.';
+    }
+    if (message == 'Esiste già un elemento Drive con questo nome' ||
+        message == 'Esiste un elemento ambiguo con questo nome') {
+      return 'Esiste già un elemento su Drive con lo stesso nome. Controlla la destinazione.';
+    }
+    if (message ==
+            'File locale cambiato dopo l’anteprima: ricalcola l’anteprima' ||
+        message == 'Il file locale è cambiato durante il trasferimento' ||
+        message == 'Il file locale è cambiato prima del trasferimento') {
+      return 'Il file locale è cambiato. Calcola di nuovo l’anteprima.';
+    }
+  }
+  return 'Non è stato possibile completare o verificare il caricamento. Il file potrebbe essere già presente su Drive; ricalcola l’anteprima per verificare e riprendere.';
+}

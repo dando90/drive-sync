@@ -31,6 +31,40 @@ class Sessions implements UploadSessionStore {
 }
 
 void main() {
+  test('uploads a screenshot-sized file across two chunks', () async {
+    final sessions = Sessions();
+    final ranges = <String>[];
+    final client = MockClient((request) async {
+      if (request.method == 'POST') {
+        expect(request.body, contains('Screenshot_20261128-232026.png'));
+        return http.Response(
+          '',
+          200,
+          headers: {'location': 'https://www.googleapis.com/upload/session'},
+        );
+      }
+      final range = request.headers['content-range']!;
+      ranges.add(range);
+      if (ranges.length == 1) {
+        return http.Response('', 308, headers: {'range': 'bytes=0-262143'});
+      }
+      return http.Response('{"id":"file-id"}', 200);
+    });
+    final uploader = ResumableDriveUpload(
+      client: client,
+      headers: () async => {},
+      sessions: sessions,
+    );
+    await uploader.upload(
+      key: 'key',
+      name: 'Screenshot_20261128-232026.png',
+      parentId: 'root',
+      newFileId: 'file-id',
+      source: Source(Uint8List(278459)),
+    );
+    expect(ranges, ['bytes 0-262143/278459', 'bytes 262144-278458/278459']);
+    expect(sessions.session, isNull);
+  });
   test(
     'uploads an empty file with an empty PUT to its reserved session',
     () async {

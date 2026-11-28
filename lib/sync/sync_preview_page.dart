@@ -18,6 +18,7 @@ import '../platform/platform_services.dart';
 import 'network_gate.dart';
 import 'policy_http_client.dart';
 import 'upload_batch.dart';
+import 'local_error_message.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -122,14 +123,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               : '';
           _error = result.failedPath == null
               ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
-              : 'Caricamento interrotto su ${result.failedPath}: ${result.error}. File completati: ${result.completed}. Calcola di nuovo l’anteprima per riprendere.$cleanup';
+              : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
         });
       }
     } catch (error) {
       if (mounted) {
         setState(() {
           _result = null;
-          _error = 'Caricamento interrotto: $error';
+          _error = 'Caricamento interrotto: ${uploadErrorMessage(error)}';
         });
       }
     } finally {
@@ -345,7 +346,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       );
       if (mounted) setState(() => _result = result);
     } catch (error) {
-      if (mounted) setState(() => _error = 'Anteprima non disponibile: $error');
+      if (mounted) {
+        setState(
+          () => _error =
+              'Anteprima non disponibile: ${localErrorMessage(error) ?? error}',
+        );
+      }
     } finally {
       client?.close();
       _previewClient = null;

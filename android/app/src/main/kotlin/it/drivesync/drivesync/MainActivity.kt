@@ -59,6 +59,8 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val files = SafScanner(contentResolver).scan(Uri.parse(rawUri), if (call.method == "scanTree") null else name)
                                 runOnUiThread { result.success(files) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("scan_failed", e.message, null) }
                             }
@@ -77,6 +79,8 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val bytes = SafReader(contentResolver).read(Uri.parse(rawUri), offset, count, size, modified)
                                 runOnUiThread { result.success(bytes) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("read_failed", e.message, null) }
                             }
