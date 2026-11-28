@@ -27,6 +27,8 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 
 ## Ultimo progresso verificato
 
+È stato preparato un componente indipendente dalla piattaforma per registrare una base iniziale per file identici già presenti su entrambi i lati. Ripete le scansioni, conserva lo storico esistente e interrompe su errori o rete non consentita; cinque test simulati passano. Non è collegato all'app: prima dell'uso reale servono archivi con scansioni complete e impronte attendibili, coordinamento condiviso fra processi e una strategia per modifiche dopo la verifica. Non abilita eliminazioni reali.
+
 Il caricamento manuale di un file vuoto nella cartella principale è stato implementato usando una sessione Drive e un PUT vuoto; sono passati 97 test complessivi e l'analisi mirata, inclusa la riconciliazione dopo risposta persa. Non è ancora verificato con Google Drive reale o su Pixel. Restano valide le restrizioni del caricamento sperimentale e la necessità di usare file di prova.
 
 Build debug Android riuscita; APK di prova `build/app/outputs/flutter-apk/drivesync-file-vuoti-debug.apk`. La verifica del file vuoto sul Pixel è stata richiesta all'utente ed è in attesa di riscontro.
