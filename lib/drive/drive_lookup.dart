@@ -159,4 +159,34 @@ class DriveLookup {
       sha256: data['sha256Checksum'] as String?,
     );
   }
+
+  Future<void> verifyFolderIdentity({
+    required String folderId,
+    required String parentId,
+    required String name,
+  }) async {
+    _id(folderId);
+    _id(parentId);
+    _checkNetwork();
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/files/$folderId', {
+      'fields': 'id,name,mimeType,parents,trashed',
+    });
+    final response = await client.get(uri, headers: await headers());
+    _checkNetwork();
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Verifica cartella Drive fallita (HTTP ${response.statusCode})',
+      );
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic> ||
+        data['id'] != folderId ||
+        data['name'] != name ||
+        data['mimeType'] != 'application/vnd.google-apps.folder' ||
+        data['trashed'] != false ||
+        data['parents'] is! List ||
+        !(data['parents'] as List).contains(parentId)) {
+      throw const FormatException('Identità cartella Drive non valida');
+    }
+  }
 }
