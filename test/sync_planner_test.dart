@@ -26,6 +26,14 @@ void main() {
     expect(planner.decide(direction: SyncDirection.bidirectional, local: null, cloud: newer, previous: baseline), SyncAction.conflict);
     expect(planner.decide(direction: SyncDirection.localToCloud, local: null, cloud: newer, previous: baseline), SyncAction.conflict);
   });
+  test('cancellazione della destinazione e modifica della sorgente è conflitto', () {
+    expect(planner.decide(direction: SyncDirection.localToCloud, local: newer, cloud: null, previous: baseline), SyncAction.conflict);
+    expect(planner.decide(direction: SyncDirection.cloudToLocal, local: null, cloud: newer, previous: baseline), SyncAction.conflict);
+  });
+  test('creazione della destinazione assente non è una cancellazione', () {
+    expect(planner.decide(direction: SyncDirection.localToCloud, local: newer, cloud: null, previous: PreviousVersions(local: old)), SyncAction.upload);
+    expect(planner.decide(direction: SyncDirection.cloudToLocal, local: null, cloud: newer, previous: PreviousVersions(cloud: old)), SyncAction.download);
+  });
   test('vince la modifica più recente, parità segnalata', () {
     expect(planner.decide(direction: SyncDirection.bidirectional, local: newer, cloud: latest, previous: baseline), SyncAction.download);
     final tie = FileVersion(fingerprint: 'other', modifiedAt: newer.modifiedAt);

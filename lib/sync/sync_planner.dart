@@ -63,6 +63,9 @@ class SyncPlanner {
         if (cloudChanged && cloud != null) return SyncAction.conflict;
         return cloud == null ? SyncAction.none : SyncAction.deleteCloud;
       }
+      if (cloudChanged && cloud == null && previous.cloud != null) {
+        return SyncAction.conflict;
+      }
       return _same(local, cloud) ? SyncAction.none : SyncAction.upload;
     }
     if (direction == SyncDirection.cloudToLocal) {
@@ -70,6 +73,9 @@ class SyncPlanner {
       if (cloud == null) {
         if (localChanged && local != null) return SyncAction.conflict;
         return local == null ? SyncAction.none : SyncAction.deleteLocal;
+      }
+      if (localChanged && local == null && previous.local != null) {
+        return SyncAction.conflict;
       }
       return _same(local, cloud) ? SyncAction.none : SyncAction.download;
     }
