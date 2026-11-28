@@ -34,6 +34,7 @@ class AndroidTreeScanner {
   Future<AndroidTreeSnapshot> scanSnapshot(String treeUri) => _scan(treeUri);
 
   Future<AndroidScannedFile> scanRootFile(String treeUri, String name) async {
+    if (name.contains('/')) throw const FormatException('Nome file non valido');
     final snapshot = await _scan(treeUri, rootFile: name);
     if (snapshot.files.length != 1 ||
         snapshot.files.single.path != name ||
@@ -43,9 +44,37 @@ class AndroidTreeScanner {
     return snapshot.files.single;
   }
 
-  Future<AndroidTreeSnapshot> _scan(String treeUri, {String? rootFile}) async {
+  /// Targeted nested access for future transfers. Not yet used by the UI.
+  Future<AndroidScannedFile> scanRelativeFile(
+    String treeUri,
+    String path,
+  ) async {
+    if (path.contains(r'\') ||
+        path
+            .split('/')
+            .any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso file non valido');
+    }
+    final snapshot = await _scan(treeUri, rootFile: path, relative: true);
+    if (snapshot.files.length != 1 ||
+        snapshot.files.single.path != path ||
+        snapshot.directories.isNotEmpty) {
+      throw const FormatException('File locale non valido');
+    }
+    return snapshot.files.single;
+  }
+
+  Future<AndroidTreeSnapshot> _scan(
+    String treeUri, {
+    String? rootFile,
+    bool relative = false,
+  }) async {
     final raw = await _channel.invokeListMethod<Object?>(
-      rootFile == null ? 'scanTree' : 'scanRootFile',
+      rootFile == null
+          ? 'scanTree'
+          : relative
+          ? 'scanRelativeFile'
+          : 'scanRootFile',
       {'treeUri': treeUri, if (rootFile != null) 'name': rootFile},
     );
     if (raw == null) {

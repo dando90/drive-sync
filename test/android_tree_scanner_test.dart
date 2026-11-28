@@ -151,6 +151,52 @@ void main() {
     expect(await source.read(1, 2), [2, 3]);
     await expectLater(source.read(2, 2), throwsRangeError);
   });
+  test('requests and verifies an exact nested path', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'scanRelativeFile');
+      expect(call.arguments['name'], 'a/b.txt');
+      return [
+        {
+          'path': 'a/b.txt',
+          'uri': 'content://test/document/b',
+          'size': 1,
+          'sha256': 'a' * 64,
+          'modifiedMillis': 1700000000000,
+        },
+      ];
+    });
+    final file = await AndroidTreeScanner(
+      channel: channel,
+    ).scanRelativeFile('content://tree/id', 'a/b.txt');
+    expect(file.path, 'a/b.txt');
+  });
+  test('rejects traversal and mismatched nested paths', () async {
+    final scanner = AndroidTreeScanner(channel: channel);
+    await expectLater(
+      scanner.scanRelativeFile('content://tree/id', '../bad'),
+      throwsFormatException,
+    );
+    await expectLater(
+      scanner.scanRootFile('content://tree/id', 'a/b'),
+      throwsFormatException,
+    );
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {
+          'path': 'a/other',
+          'uri': 'content://test/document/b',
+          'size': 1,
+          'sha256': 'a' * 64,
+          'modifiedMillis': 1700000000000,
+        },
+      ],
+    );
+    await expectLater(
+      scanner.scanRelativeFile('content://tree/id', 'a/b'),
+      throwsFormatException,
+    );
+  });
   test('does not accept missing or duplicate metadata', () async {
     messenger.setMockMethodCallHandler(
       channel,

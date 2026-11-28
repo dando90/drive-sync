@@ -10,9 +10,9 @@ import java.security.MessageDigest
 class SafScanner(private val resolver: ContentResolver) {
     private data class Directory(val id: String, val prefix: String)
 
-    fun scan(tree: Uri, rootFile: String? = null): List<Map<String, Any>> {
-        if (rootFile != null) {
-            require(rootFile.isNotEmpty() && rootFile != "." && rootFile != ".." && !rootFile.contains('/') && !rootFile.contains('\\')) { "Nome non valido" }
+    fun scan(tree: Uri, targetFile: String? = null): List<Map<String, Any>> {
+        if (targetFile != null) {
+            require(!targetFile.contains('\\') && targetFile.split('/').all { it.isNotEmpty() && it != "." && it != ".." }) { "Percorso non valido" }
         }
         val result = mutableListOf<Map<String, Any>>()
         val pending = ArrayDeque<Directory>()
@@ -41,13 +41,14 @@ class SafScanner(private val resolver: ContentResolver) {
                     require(name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) { "Nome non valido" }
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
                     val path = directory.prefix + name
-                    if (rootFile != null && name != rootFile) continue
+                    if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        check(rootFile == null) { "Il percorso è una cartella" }
-                        result.add(mapOf("type" to "directory", "path" to path))
+                        check(targetFile == null || path != targetFile) { "Il percorso è una cartella" }
+                        if (targetFile == null) result.add(mapOf("type" to "directory", "path" to path))
                         pending.add(Directory(id, "$path/"))
                         continue
                     }
+                    check(targetFile == null || path == targetFile) { "Un componente del percorso non è una cartella" }
                     val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
                     val flags = if (flagsIndex >= 0 && !rows.isNull(flagsIndex)) rows.getInt(flagsIndex) else 0
                     check(flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT == 0) { "Documento virtuale non supportato: $path" }
@@ -77,7 +78,7 @@ class SafScanner(private val resolver: ContentResolver) {
                 }
             }
         }
-        if (rootFile != null) check(result.size == 1) { "File locale non trovato" }
+        if (targetFile != null) check(result.size == 1) { "File locale non trovato" }
         return result
     }
 
