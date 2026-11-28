@@ -28,6 +28,8 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 
 ## Ultimo progresso verificato
 
+Per il caricamento di file direttamente nella cartella selezionata, l'adattatore Android ora rilegge e calcola l'impronta solo del file interessato, controllando l'elenco dei nomi nella cartella per rilevare duplicati; permessi, metadati e contenuto vengono comunque verificati. Inoltre le sessioni di upload appena create inviano subito i dati, evitando una richiesta di stato per ogni nuovo file non vuoto; le sessioni riprese continuano a interrogare Drive. Analisi completa e 110 test passati, inclusi mock del canale Android e casi di ripresa. Il codice nativo e i tempi effettivi richiedono verifica sul Pixel; la compilazione APK è in corso.
+
 È stato collegato un pulsante sperimentale per caricare in sequenza i file nuovi idonei direttamente nella cartella selezionata. Ogni file passa attraverso il coordinatore di upload già esistente e viene confrontato con la versione dell'anteprima; la sequenza si ferma al primo errore e richiede una nuova anteprima prima della ripresa. Analisi completa e 106 test complessivi passati prima dell'ultimo controllo sulla versione; dopo quest'ultimo passano analisi e 25 test mirati. L'utente ha verificato su Pixel e Drive il caricamento di 10 file e una successiva anteprima corretta, segnalando tempi lunghi. Non è una sincronizzazione completa.
 
 Build debug riuscita: `build/app/outputs/flutter-apk/drivesync-caricamento-multiplo-debug.apk`. L'utente ha verificato con esito positivo il caricamento multiplo e la correzione dell'area di navigazione.

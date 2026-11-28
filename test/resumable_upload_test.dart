@@ -31,31 +31,65 @@ class Sessions implements UploadSessionStore {
 }
 
 void main() {
-  test('uploads an empty file with an empty PUT to its reserved session', () async {
-    final sessions = Sessions();
-    var calls = 0;
-    final client = MockClient((request) async {
-      calls++;
-      if (calls == 1) {
-        expect(request.headers['x-upload-content-length'], '0');
-        return http.Response('', 200, headers: {'location': 'https://www.googleapis.com/upload/session'});
-      }
-      expect(request.method, 'PUT');
-      expect(request.headers['content-length'], '0');
-      expect(request.headers.containsKey('content-range'), isFalse);
-      expect(request.bodyBytes, isEmpty);
-      return http.Response('{"id":"file-id"}', 201);
-    });
-    final uploader = ResumableDriveUpload(client: client, sessions: sessions, headers: () async => {});
-    expect(await uploader.upload(key: 'key', name: 'empty', parentId: 'root', newFileId: 'file-id', source: Source(Uint8List(0))), 'file-id');
-    expect(calls, 2);
-    expect(sessions.session, isNull);
-  });
+  test(
+    'uploads an empty file with an empty PUT to its reserved session',
+    () async {
+      final sessions = Sessions();
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          expect(request.headers['x-upload-content-length'], '0');
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://www.googleapis.com/upload/session'},
+          );
+        }
+        expect(request.method, 'PUT');
+        expect(request.headers['content-length'], '0');
+        expect(request.headers.containsKey('content-range'), isFalse);
+        expect(request.bodyBytes, isEmpty);
+        return http.Response('{"id":"file-id"}', 201);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        sessions: sessions,
+        headers: () async => {},
+      );
+      expect(
+        await uploader.upload(
+          key: 'key',
+          name: 'empty',
+          parentId: 'root',
+          newFileId: 'file-id',
+          source: Source(Uint8List(0)),
+        ),
+        'file-id',
+      );
+      expect(calls, 2);
+      expect(sessions.session, isNull);
+    },
+  );
 
   test('retains the empty upload session after a lost response', () async {
-    final sessions = Sessions()..session = Uri.parse('https://www.googleapis.com/upload/session');
-    final uploader = ResumableDriveUpload(client: MockClient((_) async => throw StateError('connection lost')), sessions: sessions, headers: () async => {});
-    await expectLater(uploader.upload(key: 'key', name: 'empty', parentId: 'root', newFileId: 'file-id', source: Source(Uint8List(0))), throwsStateError);
+    final sessions = Sessions()
+      ..session = Uri.parse('https://www.googleapis.com/upload/session');
+    final uploader = ResumableDriveUpload(
+      client: MockClient((_) async => throw StateError('connection lost')),
+      sessions: sessions,
+      headers: () async => {},
+    );
+    await expectLater(
+      uploader.upload(
+        key: 'key',
+        name: 'empty',
+        parentId: 'root',
+        newFileId: 'file-id',
+        source: Source(Uint8List(0)),
+      ),
+      throwsStateError,
+    );
     expect(sessions.session, isNotNull);
   });
   test('restarts interrupted session at offset confirmed by Drive', () async {
@@ -106,7 +140,7 @@ void main() {
             headers: {'location': 'https://www.googleapis.com/upload/session'},
           );
         }
-        if (calls == 2) return http.Response('', 308);
+        expect(request.headers['content-range'], 'bytes 0-0/1');
         return http.Response('{"id":"reserved-id"}', 200);
       });
       final uploader = ResumableDriveUpload(
@@ -124,6 +158,7 @@ void main() {
         ),
         'reserved-id',
       );
+      expect(calls, 2);
     },
   );
   test('updates an existing Drive file with PATCH', () async {
@@ -141,7 +176,7 @@ void main() {
           headers: {'location': 'https://www.googleapis.com/upload/session'},
         );
       }
-      if (calls == 2) return http.Response('', 308);
+      expect(request.headers['content-range'], 'bytes 0-0/1');
       return http.Response('{"id":"file-id"}', 200);
     });
     final uploader = ResumableDriveUpload(

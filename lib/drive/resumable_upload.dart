@@ -61,6 +61,7 @@ class ResumableDriveUpload {
 
     while (true) {
       checkNetwork();
+      var newSession = false;
       if (session == null) {
         final uri = Uri.https(
           'www.googleapis.com',
@@ -90,6 +91,7 @@ class ResumableDriveUpload {
         session = Uri.parse(response.headers['location']!);
         _validateSession(session);
         await sessions.save(key, session);
+        newSession = true;
       }
       checkNetwork();
       if (source.length == 0) {
@@ -98,37 +100,17 @@ class ResumableDriveUpload {
           headers: {...await headers(), 'Content-Length': '0'},
         );
         if (response.statusCode == 404 || response.statusCode == 410) {
-          throw StateError('Sessione Drive scaduta: verificare il file remoto prima di riprovare');
+          throw StateError(
+            'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
+          );
         }
         if (response.statusCode != 200 && response.statusCode != 201) {
-          throw StateError('Trasferimento interrotto (HTTP ${response.statusCode})');
+          throw StateError(
+            'Trasferimento interrotto (HTTP ${response.statusCode})',
+          );
         }
         final id = _fileId(response.body);
         if (id != (existingFileId ?? newFileId)) {
-          throw StateError('Drive ha restituito un ID diverso da quello atteso');
-        }
-        await sessions.remove(key);
-        return id;
-      }
-      final status = await client.put(
-        session,
-        headers: {
-          ...await headers(),
-          'Content-Length': '0',
-          'Content-Range': 'bytes */${source.length}',
-        },
-      );
-      if (status.statusCode == 404 || status.statusCode == 410) {
-        // The server may have committed the file before the response was lost.
-        // Do not create another file until the caller reconciles the result.
-        throw StateError(
-          'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
-        );
-      }
-      if (status.statusCode == 200 || status.statusCode == 201) {
-        final id = _fileId(status.body);
-        if ((existingFileId ?? newFileId) != null &&
-            id != (existingFileId ?? newFileId)) {
           throw StateError(
             'Drive ha restituito un ID diverso da quello atteso',
           );
@@ -136,10 +118,39 @@ class ResumableDriveUpload {
         await sessions.remove(key);
         return id;
       }
-      if (status.statusCode != 308) {
-        throw StateError('Stato upload fallito (HTTP ${status.statusCode})');
+      var offset = 0;
+      if (!newSession) {
+        final status = await client.put(
+          session,
+          headers: {
+            ...await headers(),
+            'Content-Length': '0',
+            'Content-Range': 'bytes */${source.length}',
+          },
+        );
+        if (status.statusCode == 404 || status.statusCode == 410) {
+          // The server may have committed the file before the response was lost.
+          // Do not create another file until the caller reconciles the result.
+          throw StateError(
+            'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
+          );
+        }
+        if (status.statusCode == 200 || status.statusCode == 201) {
+          final id = _fileId(status.body);
+          if ((existingFileId ?? newFileId) != null &&
+              id != (existingFileId ?? newFileId)) {
+            throw StateError(
+              'Drive ha restituito un ID diverso da quello atteso',
+            );
+          }
+          await sessions.remove(key);
+          return id;
+        }
+        if (status.statusCode != 308) {
+          throw StateError('Stato upload fallito (HTTP ${status.statusCode})');
+        }
+        offset = _nextOffset(status.headers['range'], source.length);
       }
-      var offset = _nextOffset(status.headers['range'], source.length);
       while (offset < source.length) {
         final count = (source.length - offset).clamp(0, chunkSize);
         final bytes = await source.read(offset, count);
