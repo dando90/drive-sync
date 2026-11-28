@@ -14,6 +14,7 @@ void main() {
           localTreeUri: 'content://tree/1',
           driveFolderId: 'drive-id',
           driveAccountId: 'account-id',
+          driveFolderLabel: 'Il mio Drive / Prove',
           direction: SyncDirection.bidirectional,
           networkPolicy: NetworkPolicy.roaming,
         ),
@@ -25,6 +26,7 @@ void main() {
     expect(decoded.defaultNetwork, NetworkPolicy.wifiOnly);
     expect(decoded.pairs.single.networkPolicy, NetworkPolicy.roaming);
     expect(decoded.pairs.single.driveAccountId, 'account-id');
+    expect(decoded.pairs.single.driveFolderLabel, 'Il mio Drive / Prove');
   });
 
   test('older pairs load without an account and require reassociation', () {
@@ -35,6 +37,7 @@ void main() {
       'direction': 'bidirectional',
     });
     expect(pair.driveAccountId, isNull);
+    expect(pair.driveFolderLabel, isNull);
   });
   test('unknown policy is rejected', () {
     expect(

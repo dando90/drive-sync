@@ -6,9 +6,14 @@ import '../platform/platform_services.dart';
 import '../config/google_client_id.dart';
 
 class DriveSelection {
-  const DriveSelection({required this.folder, required this.accountId});
+  const DriveSelection({
+    required this.folder,
+    required this.accountId,
+    required this.label,
+  });
   final DriveFolder folder;
   final String accountId;
+  final String label;
 }
 
 /// Browser for selecting a folder and binding it to the Google account.
@@ -141,6 +146,9 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
                       DriveSelection(
                         folder: _parents.last,
                         accountId: _signIn.accountId!,
+                        label: _parents
+                            .map((folder) => folder.name)
+                            .join(' / '),
                       ),
                     ),
               child: const Text('Seleziona questa cartella'),

@@ -9,6 +9,7 @@ class FolderPair {
     required this.driveFolderId,
     required this.direction,
     this.driveAccountId,
+    this.driveFolderLabel,
     this.networkPolicy,
   });
 
@@ -17,6 +18,9 @@ class FolderPair {
   final String driveFolderId;
   final SyncDirection direction;
   final String? driveAccountId;
+
+  /// Display-only name captured at selection time; never used as identity.
+  final String? driveFolderLabel;
   final NetworkPolicy? networkPolicy;
 
   Map<String, Object?> toJson() => {
@@ -25,6 +29,7 @@ class FolderPair {
     'driveFolderId': driveFolderId,
     'direction': direction.name,
     'driveAccountId': driveAccountId,
+    'driveFolderLabel': driveFolderLabel,
     'networkPolicy': networkPolicy?.name,
   };
 
@@ -41,6 +46,10 @@ class FolderPair {
     if (account != null && (account is! String || account.isEmpty)) {
       throw const FormatException('Account Drive non valido');
     }
+    final label = json['driveFolderLabel'];
+    if (label != null && (label is! String || label.isEmpty)) {
+      throw const FormatException('Nome cartella Drive non valido');
+    }
     final policyName = json['networkPolicy'];
     if (policyName != null && policyName is! String) {
       throw const FormatException('Politica di rete non valida');
@@ -52,6 +61,7 @@ class FolderPair {
         driveFolderId: requiredText('driveFolderId'),
         direction: SyncDirection.values.byName(requiredText('direction')),
         driveAccountId: account as String?,
+        driveFolderLabel: label as String?,
         networkPolicy: policyName == null
             ? null
             : NetworkPolicy.values.byName(policyName),

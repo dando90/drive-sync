@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'config/settings_repository.dart';
 import 'config/sync_settings.dart';
+import 'config/folder_labels.dart';
 import 'drive/drive_browser_page.dart';
 import 'drive/drive_folder_browser.dart';
 import 'platform/platform_services.dart';
@@ -134,7 +135,7 @@ class _SettingsPageState extends State<SettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Prototipo: è disponibile solo una prova manuale di caricamento di un file nuovo.',
+              'Prototipo: è disponibile una prova manuale di caricamento dei file nuovi.',
             ),
             if (_error != null)
               Text(
@@ -177,7 +178,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: Text(directionLabel(pair.direction)),
                       onTap: () => _edit(pair),
                       subtitle: Text(
-                        '${pair.localTreeUri}\nDrive: ${pair.driveFolderId}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
+                        'Telefono: ${localFolderLabel(pair.localTreeUri)}\nDrive: ${driveFolderLabel(pair.driveFolderId, pair.driveFolderLabel)}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
                       ),
                       isThreeLine: true,
                       trailing: Row(
@@ -234,6 +235,7 @@ class _PairEditorState extends State<PairEditor> {
   String? _local;
   DriveFolder? _drive;
   String? _driveAccountId;
+  String? _driveLabel;
   SyncDirection _direction = SyncDirection.bidirectional;
   NetworkPolicy? _network;
   String? _error;
@@ -248,9 +250,10 @@ class _PairEditorState extends State<PairEditor> {
       _local = initial.localTreeUri;
       _drive = DriveFolder(
         id: initial.driveFolderId,
-        name: initial.driveFolderId,
+        name: driveFolderLabel(initial.driveFolderId, initial.driveFolderLabel),
       );
       _driveAccountId = initial.driveAccountId;
+      _driveLabel = initial.driveFolderLabel;
       _direction = initial.direction;
       _network = initial.networkPolicy;
     }
@@ -300,6 +303,7 @@ class _PairEditorState extends State<PairEditor> {
       setState(() {
         _drive = selection.folder;
         _driveAccountId = selection.accountId;
+        _driveLabel = selection.label;
       });
     }
   }
@@ -320,7 +324,7 @@ class _PairEditorState extends State<PairEditor> {
           child: const Text('Seleziona cartella locale'),
         ),
         if (_local != null) ...[
-          Text(_local!),
+          Text(localFolderLabel(_local!)),
           TextButton(
             onPressed: _scanning ? null : _scanLocal,
             child: const Text('Verifica scansione locale (sola lettura)'),
@@ -332,7 +336,7 @@ class _PairEditorState extends State<PairEditor> {
           onPressed: _pickDrive,
           child: const Text('Seleziona cartella Drive'),
         ),
-        if (_drive != null) Text(_drive!.name),
+        if (_drive != null) Text(driveFolderLabel(_drive!.id, _driveLabel)),
         if (_drive != null && _driveAccountId == null)
           const Text(
             'Seleziona nuovamente la cartella per associare l’account Google.',
@@ -380,6 +384,7 @@ class _PairEditorState extends State<PairEditor> {
                     localTreeUri: _local!,
                     driveFolderId: _drive!.id,
                     driveAccountId: _driveAccountId,
+                    driveFolderLabel: _driveLabel,
                     direction: _direction,
                     networkPolicy: _network,
                   ),
