@@ -159,7 +159,6 @@ class SyncPreview {
       final eligible =
           local[path] != null &&
           previous[path] == null &&
-          !path.contains('/') &&
           direction != SyncDirection.cloudToLocal;
       final remoteFile = remoteEntries[path];
       final candidate =

@@ -9,6 +9,7 @@ abstract interface class LocalFolders {
 
   /// Read a single root file with verified metadata and content fingerprint.
   Future<FileVersion> inspectRootFile(String treeUri, String name);
+  Future<FileVersion> inspectRelativeFile(String treeUri, String path);
 
   /// Reject missing, ambiguous or changed files before exposing a source.
   /// The fingerprint must match [expected], even if the path still exists.

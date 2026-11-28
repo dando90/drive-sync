@@ -131,9 +131,42 @@ void main() {
     );
     expect(result.items.single.path, 'folder/a');
     expect(result.items.single.action, SyncAction.upload);
-    expect(result.items.single.newRemoteFile, isFalse);
+    expect(result.items.single.newRemoteFile, isTrue);
     expect(history.saved, isFalse);
   });
+  test(
+    'offers recovery for a matching reservation in a nested folder',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => LocalSnapshot(
+          files: [StoredFile(path: 'folder/a', version: version)],
+        ),
+        driveScan: () async => DriveInventoryResult(
+          files: [
+            DriveBinaryFile(
+              id: 'reserved',
+              path: 'folder/a',
+              modifiedAt: DateTime.utc(2025),
+              size: 1,
+              sha256: null,
+            ),
+          ],
+          unsupported: const [],
+          directories: const ['folder'],
+        ),
+        checksum: (_, __) async => 'a',
+        history: History(),
+        canResume: (path, local, remote) async =>
+            path == 'folder/a' && remote.id == 'reserved',
+      );
+      final result = await preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(result.items.single.newRemoteFile, isTrue);
+    },
+  );
   test(
     'unsupported native documents never become deletes, including descendants',
     () async {

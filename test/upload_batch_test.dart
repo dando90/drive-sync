@@ -7,7 +7,7 @@ PreviewItem item(String path, {bool eligible = true}) =>
     PreviewItem(path: path, action: SyncAction.upload, newRemoteFile: eligible);
 
 void main() {
-  test('uploads eligible root files in order and reports progress', () async {
+  test('uploads eligible files including nested paths in order', () async {
     final calls = <String>[];
     final progress = <String>[];
     final result = await const UploadBatch().run(
@@ -24,9 +24,9 @@ void main() {
       },
       onProgress: (done, total, path) => progress.add('$done/$total:$path'),
     );
-    expect(calls, ['a', 'd']);
-    expect(progress, ['0/2:a', '1/2:d']);
-    expect(result.completed, 2);
+    expect(calls, ['a', 'folder/b', 'd']);
+    expect(progress, ['0/3:a', '1/3:folder/b', '2/3:d']);
+    expect(result.completed, 3);
     expect(result.cleanupPending, isTrue);
     expect(result.error, isNull);
   });

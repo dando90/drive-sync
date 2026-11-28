@@ -55,6 +55,7 @@ class NewFileUpload {
     required FileVersion expectedLocal,
     required UploadSource source,
     required Future<FileVersion?> Function() verifyLocal,
+    Future<bool> Function()? verifyParent,
     required bool Function() networkPermitted,
   }) async {
     if (pairId.isEmpty ||
@@ -70,8 +71,9 @@ class NewFileUpload {
     }
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedLocal.fingerprint) ||
         source.length < 0 ||
-        (source.length == 0 && expectedLocal.fingerprint !=
-            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')) {
+        (source.length == 0 &&
+            expectedLocal.fingerprint !=
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')) {
       throw const FormatException('File non supportato o impronta non valida');
     }
     if (!networkPermitted()) throw StateError('Rete non consentita');
@@ -95,6 +97,9 @@ class NewFileUpload {
       }
       if (!networkPermitted()) throw StateError('Rete non consentita');
       final canonicalParent = await lookup.canonicalFolderId(parentId);
+      if (verifyParent != null && !await verifyParent()) {
+        throw StateError('Percorso della cartella Drive cambiato');
+      }
       final name = parts.last;
       final identity = newUploadIdentity(
         pairId,
@@ -147,6 +152,9 @@ class NewFileUpload {
       if (finalLocal == null ||
           finalLocal.fingerprint != expectedLocal.fingerprint) {
         throw StateError('Il file locale è cambiato durante il trasferimento');
+      }
+      if (verifyParent != null && !await verifyParent()) {
+        throw StateError('Percorso della cartella Drive cambiato');
       }
       if (!networkPermitted()) throw StateError('Rete non consentita');
       final current = await history.load(pairId);

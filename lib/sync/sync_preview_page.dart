@@ -9,6 +9,8 @@ import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
 import '../drive/drive_id_reservations.dart';
 import '../drive/drive_lookup.dart';
+import '../drive/drive_folder_path.dart';
+import '../drive/drive_folder_creator.dart';
 import '../drive/new_file_upload.dart';
 import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
@@ -169,19 +171,44 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       history = await _services.openHistory();
       bool permitted() => mounted && _foreground && _allowed;
       final sessions = SecureUploadSessions(vault: _services.vault);
+      final lookup = DriveLookup(
+        client: client,
+        headers: _signIn.headers,
+        networkPermitted: permitted,
+      );
+      final ids = DriveIdReservations(
+        client: client,
+        headers: _signIn.headers,
+        vault: _services.vault,
+      );
+      final pathResolver = DriveFolderPath(lookup);
+      final parts = item.path.split('/');
+      final parentPath = parts.take(parts.length - 1).join('/');
+      final creator = DriveFolderCreator(
+        client: client,
+        headers: _signIn.headers,
+        lookup: lookup,
+        ids: ids,
+        guard: _services.runGuard,
+      );
+      final parent = await pathResolver.ensure(
+        rootId: widget.pair.driveFolderId,
+        relativePath: parentPath,
+        networkPermitted: permitted,
+        ensureFolder: (parentId, name) => creator.ensureFolder(
+          pairId: widget.pair.id,
+          expectedAccountId: account,
+          currentAccountId: _signIn.accountId ?? '',
+          parentId: parentId,
+          name: name,
+          networkPermitted: permitted,
+        ),
+      );
       final operation = NewFileUpload(
         guard: _services.runGuard,
         history: history,
-        lookup: DriveLookup(
-          client: client,
-          headers: _signIn.headers,
-          networkPermitted: permitted,
-        ),
-        ids: DriveIdReservations(
-          client: client,
-          headers: _signIn.headers,
-          vault: _services.vault,
-        ),
+        lookup: lookup,
+        ids: ids,
         uploader: ResumableDriveUpload(
           client: client,
           headers: _signIn.headers,
@@ -196,17 +223,31 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         pairId: widget.pair.id,
         expectedAccountId: account,
         currentAccountId: _signIn.accountId ?? '',
-        parentId: widget.pair.driveFolderId,
+        parentId: parent,
         relativePath: item.path,
         expectedLocal: expected,
         source: source,
         networkPermitted: permitted,
         verifyLocal: () async {
-          return _services.local.inspectRootFile(
-            widget.pair.localTreeUri,
-            item.path,
-          );
+          return item.path.contains('/')
+              ? _services.local.inspectRelativeFile(
+                  widget.pair.localTreeUri,
+                  item.path,
+                )
+              : _services.local.inspectRootFile(
+                  widget.pair.localTreeUri,
+                  item.path,
+                );
         },
+        verifyParent: parentPath.isEmpty
+            ? null
+            : () async =>
+                  await pathResolver.resolve(
+                    rootId: widget.pair.driveFolderId,
+                    relativePath: parentPath,
+                    networkPermitted: permitted,
+                  ) ==
+                  parent,
       );
       return result.cleanupPending;
     } finally {
@@ -265,7 +306,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         headers: _signIn.headers,
         vault: _services.vault,
       );
-      String? canonicalParent;
+      final pathResolver = DriveFolderPath(
+        DriveLookup(
+          client: client,
+          headers: _signIn.headers,
+          networkPermitted: () => _allowed,
+        ),
+      );
       final preview = SyncPreview(
         localScan: () => _services.local.scan(widget.pair.localTreeUri),
         driveScan: () => inventory.scan(widget.pair.driveFolderId),
@@ -273,15 +320,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             resolver.resolve(file, networkPermitted: allowed),
         history: openedHistory,
         canResume: (path, local, remote) async {
-          canonicalParent ??= await DriveLookup(
-            client: client!,
-            headers: _signIn.headers,
+          final parts = path.split('/');
+          final parentPath = parts.take(parts.length - 1).join('/');
+          final canonicalParent = await pathResolver.resolve(
+            rootId: widget.pair.driveFolderId,
+            relativePath: parentPath,
             networkPermitted: () => _allowed,
-          ).canonicalFolderId(widget.pair.driveFolderId);
+          );
+          if (canonicalParent == null) return false;
           final identity = newUploadIdentity(
             widget.pair.id,
             widget.pair.driveAccountId!,
-            canonicalParent!,
+            canonicalParent,
             path,
             local.fingerprint,
           );
@@ -336,7 +386,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
           ),
           const Text(
-            'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',
+            'Le cartelle necessarie ai file possono essere create su Drive; le cartelle vuote non sono ancora sincronizzate.',
           ),
           const SizedBox(height: 8),
           const Text(
@@ -384,10 +434,6 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                           item.remoteExists &&
                           !item.newRemoteFile
                       ? 'File già presente su Drive: aggiornamento non ancora disponibile'
-                      : item.action == SyncAction.upload &&
-                            !item.newRemoteFile &&
-                            item.path.contains('/')
-                      ? '${_label(item.action)} — caricamento in sottocartelle non ancora disponibile'
                       : _label(item.action),
                 ),
                 trailing: item.newRemoteFile

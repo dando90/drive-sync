@@ -26,12 +26,18 @@ class AndroidLocalFolders implements LocalFolders {
       (await _scanner.scanRootFile(treeUri, name)).version;
 
   @override
+  Future<FileVersion> inspectRelativeFile(String treeUri, String path) async =>
+      (await _scanner.scanRelativeFile(treeUri, path)).version;
+
+  @override
   Future<UploadSource> openSource(
     String treeUri,
     String path,
     FileVersion expected,
   ) async {
-    final file = await _scanner.scanRootFile(treeUri, path);
+    final file = path.contains('/')
+        ? await _scanner.scanRelativeFile(treeUri, path)
+        : await _scanner.scanRootFile(treeUri, path);
     if (file.version.fingerprint != expected.fingerprint) {
       throw StateError('File locale non trovato o modificato');
     }

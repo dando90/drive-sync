@@ -77,7 +77,8 @@ class MemoryLease implements SyncRunLease {
 }
 
 class Source implements UploadSource {
-  Source([String content = 'abc']) : data = Uint8List.fromList(utf8.encode(content));
+  Source([String content = 'abc'])
+    : data = Uint8List.fromList(utf8.encode(content));
   final Uint8List data;
   @override
   int get length => data.length;
@@ -181,18 +182,21 @@ void main() {
       checksum: DriveChecksumResolver(client: remote.client, headers: headers),
     );
   });
-  Future<NewUploadResult> run({Future<FileVersion?> Function()? verify}) =>
-      upload.run(
-        pairId: 'pair',
-        expectedAccountId: 'account',
-        currentAccountId: 'account',
-        parentId: 'parent',
-        relativePath: 'file.txt',
-        expectedLocal: version,
-        source: Source(),
-        verifyLocal: verify ?? () async => version,
-        networkPermitted: () => true,
-      );
+  Future<NewUploadResult> run({
+    Future<FileVersion?> Function()? verify,
+    Future<bool> Function()? verifyParent,
+  }) => upload.run(
+    pairId: 'pair',
+    expectedAccountId: 'account',
+    currentAccountId: 'account',
+    parentId: 'parent',
+    relativePath: 'file.txt',
+    expectedLocal: version,
+    source: Source(),
+    verifyLocal: verify ?? () async => version,
+    verifyParent: verifyParent,
+    networkPermitted: () => true,
+  );
 
   test('uploads a new file and records only verified versions', () async {
     final result = await run();
@@ -203,27 +207,58 @@ void main() {
     expect(guard.held, isFalse);
   });
   test('uploads and verifies a new empty file', () async {
-    const emptyDigest = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-    final empty = FileVersion(fingerprint: emptyDigest, modifiedAt: DateTime.utc(2025));
+    const emptyDigest =
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    final empty = FileVersion(
+      fingerprint: emptyDigest,
+      modifiedAt: DateTime.utc(2025),
+    );
     remote.size = 0;
     remote.checksum = emptyDigest;
-    await upload.run(pairId: 'pair', expectedAccountId: 'account', currentAccountId: 'account', parentId: 'parent', relativePath: 'file.txt', expectedLocal: empty, source: Source(''), verifyLocal: () async => empty, networkPermitted: () => true);
+    await upload.run(
+      pairId: 'pair',
+      expectedAccountId: 'account',
+      currentAccountId: 'account',
+      parentId: 'parent',
+      relativePath: 'file.txt',
+      expectedLocal: empty,
+      source: Source(''),
+      verifyLocal: () async => empty,
+      networkPermitted: () => true,
+    );
     expect(remote.uploaded, isTrue);
     expect(history.values['file.txt']!.cloud!.fingerprint, emptyDigest);
   });
-  test('reconciles an empty file after its completion response is lost', () async {
-    const emptyDigest = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-    final empty = FileVersion(fingerprint: emptyDigest, modifiedAt: DateTime.utc(2025));
-    remote.size = 0;
-    remote.checksum = emptyDigest;
-    remote.dropUploadResponse = true;
-    Future<NewUploadResult> send() => upload.run(pairId: 'pair', expectedAccountId: 'account', currentAccountId: 'account', parentId: 'parent', relativePath: 'file.txt', expectedLocal: empty, source: Source(''), verifyLocal: () async => empty, networkPermitted: () => true);
-    await expectLater(send(), throwsStateError);
-    expect(history.values, isEmpty);
-    expect((await send()).recovered, isTrue);
-    expect(remote.createRequests, 1);
-    expect(history.values['file.txt']!.cloud!.fingerprint, emptyDigest);
-  });
+  test(
+    'reconciles an empty file after its completion response is lost',
+    () async {
+      const emptyDigest =
+          'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+      final empty = FileVersion(
+        fingerprint: emptyDigest,
+        modifiedAt: DateTime.utc(2025),
+      );
+      remote.size = 0;
+      remote.checksum = emptyDigest;
+      remote.dropUploadResponse = true;
+      Future<NewUploadResult> send() => upload.run(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        expectedLocal: empty,
+        source: Source(''),
+        verifyLocal: () async => empty,
+        networkPermitted: () => true,
+      );
+      await expectLater(send(), throwsStateError);
+      expect(history.values, isEmpty);
+      expect((await send()).recovered, isTrue);
+      expect(remote.createRequests, 1);
+      expect(history.values['file.txt']!.cloud!.fingerprint, emptyDigest);
+    },
+  );
   test(
     'recovers after history failure without creating the file twice',
     () async {
@@ -288,6 +323,24 @@ void main() {
     expect(remote.uploaded, isTrue);
     expect(history.values, isEmpty);
     expect(vault.values, isNotEmpty);
+  });
+  test(
+    'does not advance history when the destination path changes during upload',
+    () async {
+      var checks = 0;
+      await expectLater(
+        run(verifyParent: () async => ++checks == 1),
+        throwsStateError,
+      );
+      expect(remote.uploaded, isTrue);
+      expect(history.values, isEmpty);
+      expect(vault.values, isNotEmpty);
+    },
+  );
+  test('does not upload when the destination path already changed', () async {
+    await expectLater(run(verifyParent: () async => false), throwsStateError);
+    expect(remote.createRequests, 0);
+    expect(history.values, isEmpty);
   });
   test('does not run when another synchronization holds the guard', () async {
     guard.held = true;

@@ -55,6 +55,18 @@ void main() {
       'id-b',
     );
     expect(calls, 4);
+    final created = <String>[];
+    final ensured = await resolver.ensure(
+      rootId: 'root-id',
+      relativePath: 'a/b',
+      networkPermitted: () => true,
+      ensureFolder: (parent, name) async {
+        created.add('$parent/$name');
+        return name == 'a' ? 'id-a' : 'id-b';
+      },
+    );
+    expect(ensured, 'id-b');
+    expect(created, ['root-id/a', 'id-a/b']);
   });
   test('missing component returns null without creating anything', () async {
     final client = MockClient((request) async {

@@ -7,6 +7,39 @@ class DriveFolderPath {
   DriveFolderPath(this.lookup);
   final DriveLookup lookup;
 
+  Future<String> ensure({
+    required String rootId,
+    required String relativePath,
+    required bool Function() networkPermitted,
+    required Future<String> Function(String parentId, String name) ensureFolder,
+  }) async {
+    if (relativePath.isEmpty) {
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      return lookup.canonicalFolderId(rootId);
+    }
+    final parts = relativePath.split('/');
+    if (relativePath.contains(r'\') ||
+        parts.any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso cartella non valido');
+    }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    var parent = await lookup.canonicalFolderId(rootId);
+    for (final name in parts) {
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      parent = await ensureFolder(parent, name);
+    }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    final verified = await resolve(
+      rootId: rootId,
+      relativePath: relativePath,
+      networkPermitted: networkPermitted,
+    );
+    if (verified != parent) {
+      throw StateError('Percorso Drive cambiato durante la creazione');
+    }
+    return parent;
+  }
+
   Future<String?> resolve({
     required String rootId,
     required String relativePath,

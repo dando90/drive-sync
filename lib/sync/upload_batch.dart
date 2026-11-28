@@ -13,7 +13,7 @@ class UploadBatchResult {
   final Object? error;
 }
 
-/// Runs only previously eligible root-file uploads in order, stopping on the
+/// Runs only previously eligible uploads in order, stopping on the
 /// first error so the caller can refresh the preview before trying again.
 class UploadBatch {
   const UploadBatch();
@@ -25,14 +25,15 @@ class UploadBatch {
     void Function(int completed, int total, String path)? onProgress,
   }) async {
     final candidates = items
-        .where((item) => item.newRemoteFile && !item.path.contains('/'))
+        .where((item) => item.newRemoteFile)
         .toList(growable: false);
     final paths = <String>{};
     for (final item in candidates) {
       if (item.path.isEmpty ||
-          item.path == '.' ||
-          item.path == '..' ||
           item.path.contains(r'\') ||
+          item.path
+              .split('/')
+              .any((part) => part.isEmpty || part == '.' || part == '..') ||
           !paths.add(item.path)) {
         throw const FormatException('Elenco caricamenti non valido');
       }
