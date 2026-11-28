@@ -290,79 +290,84 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Anteprima sincronizzazione')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
-        ),
-        const Text(
-          'Prova manuale: puoi caricare o riprendere un singolo file nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
-        ),
-        const Text(
-          'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
-        ),
-        const SizedBox(height: 8),
-        Text(
-          networkAvailabilityMessage(
-            effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
-            _gate.current,
+    body: SafeArea(
+      top: false,
+      left: false,
+      right: false,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
           ),
-          style: _allowed
-              ? null
-              : TextStyle(color: Theme.of(context).colorScheme.error),
-        ),
-        FilledButton(
-          onPressed: _allowed && !_busy ? _run : null,
-          child: const Text('Accedi e calcola anteprima'),
-        ),
-        if (_busy) const LinearProgressIndicator(),
-        if (_error != null)
+          const Text(
+            'Prova manuale: puoi caricare o riprendere un singolo file nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
+          ),
+          const Text(
+            'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
+          ),
+          const SizedBox(height: 8),
           Text(
-            _error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            networkAvailabilityMessage(
+              effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
+              _gate.current,
+            ),
+            style: _allowed
+                ? null
+                : TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (_result != null) ...[
-          Text('Operazioni previste: ${_result!.items.length}'),
-          for (final item in _result!.items)
-            ListTile(
-              title: Text(item.path),
-              subtitle: Text(
-                item.action == SyncAction.upload &&
-                        item.remoteExists &&
-                        !item.newRemoteFile
-                    ? 'File già presente su Drive: aggiornamento non ancora disponibile'
-                    : item.action == SyncAction.upload &&
-                          !item.newRemoteFile &&
-                          item.path.contains('/')
-                    ? '${_label(item.action)} — caricamento in sottocartelle non ancora disponibile'
-                    : _label(item.action),
+          FilledButton(
+            onPressed: _allowed && !_busy ? _run : null,
+            child: const Text('Accedi e calcola anteprima'),
+          ),
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (_result != null) ...[
+            Text('Operazioni previste: ${_result!.items.length}'),
+            for (final item in _result!.items)
+              ListTile(
+                title: Text(item.path),
+                subtitle: Text(
+                  item.action == SyncAction.upload &&
+                          item.remoteExists &&
+                          !item.newRemoteFile
+                      ? 'File già presente su Drive: aggiornamento non ancora disponibile'
+                      : item.action == SyncAction.upload &&
+                            !item.newRemoteFile &&
+                            item.path.contains('/')
+                      ? '${_label(item.action)} — caricamento in sottocartelle non ancora disponibile'
+                      : _label(item.action),
+                ),
+                trailing: item.newRemoteFile
+                    ? TextButton(
+                        onPressed: _allowed && !_busy
+                            ? () => _upload(item)
+                            : null,
+                        child: const Text('Carica / riprendi'),
+                      )
+                    : null,
               ),
-              trailing: item.newRemoteFile
-                  ? TextButton(
-                      onPressed: _allowed && !_busy
-                          ? () => _upload(item)
-                          : null,
-                      child: const Text('Carica / riprendi'),
-                    )
-                  : null,
-            ),
-          if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
-            const Text('Cartelle vuote non ancora sincronizzabili:'),
-            for (final path in _result!.emptyDirectoriesNotSynced) Text(path),
-          ],
-          if (_result!.unsupported.isNotEmpty) ...[
-            const Text(
-              'Elementi Google non supportati, esclusi dalla valutazione:',
-            ),
-            for (final path in _result!.unsupported) Text(path),
+            if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
+              const Text('Cartelle vuote non ancora sincronizzabili:'),
+              for (final path in _result!.emptyDirectoriesNotSynced) Text(path),
+            ],
+            if (_result!.unsupported.isNotEmpty) ...[
+              const Text(
+                'Elementi Google non supportati, esclusi dalla valutazione:',
+              ),
+              for (final path in _result!.unsupported) Text(path),
+            ],
           ],
         ],
-      ],
+      ),
     ),
   );
 }
