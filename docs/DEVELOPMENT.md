@@ -7,7 +7,7 @@
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
 - `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; file vuoti e download non sono ancora supportati. Un primo caricamento con OAuth e Drive è stato verificato dall'utente su dispositivo.
 
-Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. La prova interrompe la richiesta al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione va verificata sul dispositivo.
+Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. L'anteprima e la prova di upload interrompono le richieste Drive al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione e la nuova gestione nell'anteprima vanno verificate sul dispositivo.
 
 ## Compatibilità delle dipendenze
 

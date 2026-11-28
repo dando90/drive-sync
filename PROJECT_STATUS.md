@@ -27,6 +27,8 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 
 ## Ultimo progresso verificato
 
+Le richieste Drive dell'anteprima usano ora il client che interrompe le richieste attive al rilevamento di una rete non consentita. Scansione e anteprima rifiutano anche un risultato vuoto se la rete diventa vietata durante l'ultima richiesta. Analisi mirata e 88 test complessivi passati, più un successivo test mirato sull'ultima pagina; la modifica non è ancora stata verificata sul Pixel. Le notifiche Android di cambio rete possono arrivare in ritardo.
+
 Il pianificatore segnala ora come conflitto anche la modifica della sorgente contemporanea alla cancellazione della destinazione nelle due direzioni a senso unico. La destinazione già assente nello storico non viene scambiata per una cancellazione. Sono passati 86 test e l'analisi mirata dei file modificati; l'analisi completa non è terminata in tempi utili. Il pianificatore resta preliminare: questa modifica non abilita trasferimenti o eliminazioni reali.
 
 Il componente sperimentale di upload richiede un ID Drive pre-generato per i nuovi file, conservato in modo da poter riutilizzare lo stesso ID dopo un'interruzione. I nove test mirati di prenotazione ID e upload sono passati, insieme all'analisi mirata. Questi componenti non sono ancora collegati alla sincronizzazione reale, e la riconciliazione completa dopo la scadenza di una sessione resta da implementare. Queste modifiche sono incluse nella successiva build Android raggruppata, riuscita.

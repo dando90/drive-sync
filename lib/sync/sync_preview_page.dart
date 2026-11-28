@@ -49,10 +49,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     with WidgetsBindingObserver {
   final _services = PlatformServices.current();
   late final _signIn = _services.auth;
-  final _client = http.Client();
   late final StreamSubscription<NetworkKind> _networkSubscription;
   late final NetworkGate _gate;
   PolicyHttpClient? _uploadClient;
+  PolicyHttpClient? _previewClient;
   bool _foreground = true;
   SyncPreviewResult? _result;
   String? _error;
@@ -84,8 +84,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     _networkSubscription.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _uploadClient?.close();
+    _previewClient?.close();
     _gate.dispose();
-    _client.close();
     super.dispose();
   }
 
@@ -199,6 +199,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _result = null;
     });
     HistoryStore? history;
+    PolicyHttpClient? client;
     try {
       final clientId = await GoogleClientId.load() ?? '';
       await _signIn.signIn(webClientId: clientId);
@@ -211,17 +212,24 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!mounted) return;
       final openedHistory = await _services.openHistory();
       history = openedHistory;
+      client = PolicyHttpClient(
+        http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _previewClient = client;
       final inventory = DriveInventory(
-        client: _client,
+        client: client,
         headers: _signIn.headers,
         networkPermitted: () => _allowed,
       );
       final resolver = DriveChecksumResolver(
-        client: _client,
+        client: client,
         headers: _signIn.headers,
       );
       final reservations = DriveIdReservations(
-        client: _client,
+        client: client,
         headers: _signIn.headers,
         vault: _services.vault,
       );
@@ -234,7 +242,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         history: openedHistory,
         canResume: (path, local, remote) async {
           canonicalParent ??= await DriveLookup(
-            client: _client,
+            client: client!,
             headers: _signIn.headers,
             networkPermitted: () => _allowed,
           ).canonicalFolderId(widget.pair.driveFolderId);
@@ -257,6 +265,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     } catch (error) {
       if (mounted) setState(() => _error = 'Anteprima non disponibile: $error');
     } finally {
+      client?.close();
+      _previewClient = null;
       try {
         await history?.close();
       } catch (_) {

@@ -140,6 +140,7 @@ class DriveInventory {
         token = next as String?;
       } while (token != null);
     }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
     return DriveInventoryResult(
       files: List.unmodifiable(files),
       unsupported: List.unmodifiable(unsupported),

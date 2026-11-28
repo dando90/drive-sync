@@ -81,4 +81,15 @@ void main() {
       throwsStateError,
     );
   });
+  test('rejects the final page if the network becomes forbidden', () async {
+    var allowed = true;
+    final client = MockClient((request) async {
+      allowed = false;
+      return http.Response('{"files":[]}', 200);
+    });
+    await expectLater(
+      DriveInventory(client: client, headers: () async => {}, networkPermitted: () => allowed).scan('root'),
+      throwsStateError,
+    );
+  });
 }

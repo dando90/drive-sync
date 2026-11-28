@@ -75,6 +75,7 @@ class SyncPreview {
     }
     checkNetwork();
     final inventory = await driveScan();
+    checkNetwork();
     final remoteEntries = <String, DriveBinaryFile>{};
     for (final path in inventory.unsupported) {
       _validatePath(path);
@@ -197,6 +198,7 @@ class SyncPreview {
       }
     }
     emptyWarnings.sort();
+    checkNetwork();
     return SyncPreviewResult(
       items: List.unmodifiable(items),
       unsupported: List.unmodifiable(unsupported.toList()..sort()),
