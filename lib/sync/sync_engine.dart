@@ -76,10 +76,14 @@ class SyncEngine {
       final verifiedLocal = _index(await local.scan())[path]?.version;
       final verifiedCloud = _index(await cloud.scan())[path]?.version;
       final valid = switch (action) {
-        SyncAction.upload || SyncAction.download =>
-          verifiedLocal != null && _same(verifiedLocal, verifiedCloud),
-        SyncAction.deleteLocal => verifiedLocal == null,
-        SyncAction.deleteCloud => verifiedCloud == null,
+        SyncAction.upload => verifiedLocal != null &&
+            _same(verifiedLocal, localVersion) &&
+            _same(verifiedLocal, verifiedCloud),
+        SyncAction.download => verifiedCloud != null &&
+            _same(verifiedCloud, cloudVersion) &&
+            _same(verifiedLocal, verifiedCloud),
+        SyncAction.deleteLocal => verifiedLocal == null && _same(verifiedCloud, cloudVersion),
+        SyncAction.deleteCloud => verifiedCloud == null && _same(verifiedLocal, localVersion),
         SyncAction.none => _same(verifiedLocal, localVersion) && _same(verifiedCloud, cloudVersion),
         SyncAction.conflict => false,
       };

@@ -9,6 +9,8 @@
 
 Il pianificatore descrive le regole della sincronizzazione futura, comprese eliminazioni e conflitti, che non sono ancora collegate ai trasferimenti reali. La policy della coppia prevale su quella generale; reti sconosciute o VPN non classificabili sono negate. L'anteprima e la prova di upload interrompono le richieste Drive al cambio di rete rilevato, ma Android può notificare la variazione in ritardo: la limitazione e la nuova gestione nell'anteprima vanno verificate sul dispositivo.
 
+Alla prima sincronizzazione, file diversi con lo stesso percorso sono segnalati come conflitto e conservati su entrambi i lati; dopo una base verificata, le modifiche concorrenti possono essere risolte con la data più recente. I controlli del motore preliminare prima e dopo una modifica non sostituiscono operazioni condizionali o atomiche: non abilitare scritture e cancellazioni reali tramite quel motore finché non esistono garanzie e recupero adeguati.
+
 ## Compatibilità delle dipendenze
 
 La tabella indica il supporto dichiarato dalle librerie, non piattaforme già implementate o testate dall'app. L'MVP rimane Android.

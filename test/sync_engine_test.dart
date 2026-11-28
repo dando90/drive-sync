@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 class MemoryStore implements FileStore {
   final Map<String, String> files = {};
   bool failWrite = false;
+  void Function()? afterWrite;
+  void Function()? afterDelete;
 
   @override
   Future<List<StoredFile>> scan() async => files.entries.map((entry) => StoredFile(
@@ -26,10 +28,14 @@ class MemoryStore implements FileStore {
     if (failWrite) throw StateError('injected failure');
     final chunks = await bytes.toList();
     files[path] = utf8.decode(chunks.expand((chunk) => chunk).toList());
+    afterWrite?.call();
   }
 
   @override
-  Future<void> delete(String path) async => files.remove(path);
+  Future<void> delete(String path) async {
+    files.remove(path);
+    afterDelete?.call();
+  }
 }
 
 class MemoryHistory implements SyncHistory {
@@ -71,6 +77,15 @@ void main() {
     await engine.run(pairId: '1', direction: SyncDirection.localToCloud, networkPermitted: () => true);
     expect(cloud.files['a'], 'content');
   });
+  test('first run preserves differing files on both sides', () async {
+    local.files['a'] = 'local';
+    cloud.files['a'] = 'remote';
+    final report = await engine.run(pairId: '1', direction: SyncDirection.localToCloud, networkPermitted: () => true);
+    expect(report.conflicts, ['a']);
+    expect(local.files['a'], 'local');
+    expect(cloud.files['a'], 'remote');
+    expect(history.histories['1'], isNull);
+  });
   test('rejects disallowed network before scanning', () async {
     local.files['a'] = 'content';
     await expectLater(engine.run(pairId: '1', direction: SyncDirection.localToCloud, networkPermitted: () => false), throwsStateError);
@@ -80,5 +95,23 @@ void main() {
     local.files['../unsafe'] = 'content';
     await expectLater(engine.run(pairId: '1', direction: SyncDirection.localToCloud, networkPermitted: () => true), throwsStateError);
     expect(cloud.files, isEmpty);
+  });
+  test('does not record a transfer if both sides change during the write', () async {
+    local.files['a'] = 'original';
+    cloud.afterWrite = () {
+      local.files['a'] = 'different';
+      cloud.files['a'] = 'different';
+    };
+    await expectLater(engine.run(pairId: '1', direction: SyncDirection.localToCloud, networkPermitted: () => true), throwsStateError);
+    expect(history.histories['1'], isNull);
+  });
+  test('does not record a deletion if the source reappears during deletion', () async {
+    local.files['a'] = 'original';
+    await engine.run(pairId: '1', direction: SyncDirection.bidirectional, networkPermitted: () => true);
+    local.files.clear();
+    cloud.afterDelete = () => local.files['a'] = 'changed';
+    await expectLater(engine.run(pairId: '1', direction: SyncDirection.bidirectional, networkPermitted: () => true), throwsStateError);
+    expect(history.histories['1']!['a']!.local!.fingerprint, 'original');
+    expect(local.files['a'], 'changed');
   });
 }

@@ -12,9 +12,13 @@ void main() {
     expect(planner.decide(direction: SyncDirection.localToCloud, local: null, cloud: old), SyncAction.none);
     expect(planner.decide(direction: SyncDirection.cloudToLocal, local: old, cloud: null), SyncAction.none);
   });
-  test('prima sincronizzazione bidirezionale sceglie la versione più recente', () {
-    expect(planner.decide(direction: SyncDirection.bidirectional, local: newer, cloud: old), SyncAction.upload);
-    expect(planner.decide(direction: SyncDirection.bidirectional, local: old, cloud: newer), SyncAction.download);
+  test('prima sincronizzazione conserva file diversi già nella destinazione', () {
+    expect(planner.decide(direction: SyncDirection.localToCloud, local: newer, cloud: old), SyncAction.conflict);
+    expect(planner.decide(direction: SyncDirection.cloudToLocal, local: old, cloud: newer), SyncAction.conflict);
+  });
+  test('prima sincronizzazione bidirezionale conserva entrambe le versioni diverse', () {
+    expect(planner.decide(direction: SyncDirection.bidirectional, local: newer, cloud: old), SyncAction.conflict);
+    expect(planner.decide(direction: SyncDirection.bidirectional, local: old, cloud: newer), SyncAction.conflict);
   });
   test('propaga modifiche ed eliminazioni nella direzione prevista', () {
     expect(planner.decide(direction: SyncDirection.bidirectional, local: newer, cloud: old, previous: baseline), SyncAction.upload);

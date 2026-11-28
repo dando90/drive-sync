@@ -48,14 +48,16 @@ class SyncPlanner {
     if (previous == null) {
       if (local == null && cloud == null) return SyncAction.none;
       if (direction == SyncDirection.localToCloud) {
-        return local == null || _same(local, cloud) ? SyncAction.none : SyncAction.upload;
+        if (local == null || _same(local, cloud)) return SyncAction.none;
+        return cloud == null ? SyncAction.upload : SyncAction.conflict;
       }
       if (direction == SyncDirection.cloudToLocal) {
-        return cloud == null || _same(local, cloud) ? SyncAction.none : SyncAction.download;
+        if (cloud == null || _same(local, cloud)) return SyncAction.none;
+        return local == null ? SyncAction.download : SyncAction.conflict;
       }
       if (local == null) return SyncAction.download;
       if (cloud == null) return SyncAction.upload;
-      return _newest(local, cloud);
+      return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
     }
     if (direction == SyncDirection.localToCloud) {
       if (!localChanged) return SyncAction.none;
