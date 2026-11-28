@@ -27,6 +27,8 @@ MVP Flutter di sincronizzazione Google Drive per Android/Pixel, con possibile po
 
 ## Ultimo progresso verificato
 
+Il caricamento manuale di un file vuoto nella cartella principale è stato implementato usando una sessione Drive e un PUT vuoto; sono passati 97 test complessivi e l'analisi mirata, inclusa la riconciliazione dopo risposta persa. Non è ancora verificato con Google Drive reale o su Pixel. Restano valide le restrizioni del caricamento sperimentale e la necessità di usare file di prova.
+
 Nel motore preliminare, due file diversi allo stesso percorso senza storico sono ora segnalati come conflitto, anche in modalità bidirezionale: senza una base comune non è possibile stabilire quali modifiche siano successive, quindi entrambe le copie vengono conservate. La regola della data più recente continua ad applicarsi alle modifiche concorrenti dopo una base verificata. Dopo trasferimenti ed eliminazioni simulate, il motore controlla che anche la sorgente sia rimasta coerente prima di registrare lo storico. Questo controllo non rende atomiche le operazioni reali: il motore non è collegato ai trasferimenti completi e non va attivato senza operazioni condizionali o recupero sicuro.
 
 Le richieste Drive dell'anteprima usano ora il client che interrompe le richieste attive al rilevamento di una rete non consentita. Scansione e anteprima rifiutano anche un risultato vuoto se la rete diventa vietata durante l'ultima richiesta. Analisi mirata e 88 test complessivi passati, più un successivo test mirato sull'ultima pagina; la modifica non è ancora stata verificata sul Pixel. Le notifiche Android di cambio rete possono arrivare in ritardo.

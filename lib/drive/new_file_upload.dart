@@ -69,7 +69,9 @@ class NewFileUpload {
       throw const FormatException('Percorso locale non valido');
     }
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedLocal.fingerprint) ||
-        source.length <= 0) {
+        source.length < 0 ||
+        (source.length == 0 && expectedLocal.fingerprint !=
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')) {
       throw const FormatException('File non supportato o impronta non valida');
     }
     if (!networkPermitted()) throw StateError('Rete non consentita');

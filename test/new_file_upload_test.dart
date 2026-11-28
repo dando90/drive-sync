@@ -77,7 +77,8 @@ class MemoryLease implements SyncRunLease {
 }
 
 class Source implements UploadSource {
-  final data = Uint8List.fromList(utf8.encode('abc'));
+  Source([String content = 'abc']) : data = Uint8List.fromList(utf8.encode(content));
+  final Uint8List data;
   @override
   int get length => data.length;
   @override
@@ -91,6 +92,8 @@ class Remote {
   bool collideAfterUpload = false;
   bool dropUploadResponse = false;
   int createRequests = 0;
+  int size = 3;
+  String checksum = digest;
   late final client = MockClient((request) async {
     final path = request.url.path;
     if (path == '/drive/v3/files/generateIds') {
@@ -125,7 +128,7 @@ class Remote {
       );
     }
     if (path == '/upload/session' && request.method == 'PUT') {
-      if (request.headers['content-range']!.startsWith('bytes */')) {
+      if (request.headers['content-range']?.startsWith('bytes */') ?? false) {
         return http.Response('', 308);
       }
       uploaded = true;
@@ -137,7 +140,7 @@ class Remote {
     }
     if (path == '/drive/v3/files/file-id') {
       return http.Response(
-        '{"id":"file-id","name":"file.txt","mimeType":"text/plain","parents":["parent"],"size":"3","modifiedTime":"2025-01-01T00:00:00Z","sha256Checksum":"$digest","trashed":false}',
+        '{"id":"file-id","name":"file.txt","mimeType":"text/plain","parents":["parent"],"size":"$size","modifiedTime":"2025-01-01T00:00:00Z","sha256Checksum":"$checksum","trashed":false}',
         200,
       );
     }
@@ -198,6 +201,28 @@ void main() {
     expect(history.values['file.txt']!.cloud!.fingerprint, digest);
     expect(vault.values, isEmpty);
     expect(guard.held, isFalse);
+  });
+  test('uploads and verifies a new empty file', () async {
+    const emptyDigest = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    final empty = FileVersion(fingerprint: emptyDigest, modifiedAt: DateTime.utc(2025));
+    remote.size = 0;
+    remote.checksum = emptyDigest;
+    await upload.run(pairId: 'pair', expectedAccountId: 'account', currentAccountId: 'account', parentId: 'parent', relativePath: 'file.txt', expectedLocal: empty, source: Source(''), verifyLocal: () async => empty, networkPermitted: () => true);
+    expect(remote.uploaded, isTrue);
+    expect(history.values['file.txt']!.cloud!.fingerprint, emptyDigest);
+  });
+  test('reconciles an empty file after its completion response is lost', () async {
+    const emptyDigest = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    final empty = FileVersion(fingerprint: emptyDigest, modifiedAt: DateTime.utc(2025));
+    remote.size = 0;
+    remote.checksum = emptyDigest;
+    remote.dropUploadResponse = true;
+    Future<NewUploadResult> send() => upload.run(pairId: 'pair', expectedAccountId: 'account', currentAccountId: 'account', parentId: 'parent', relativePath: 'file.txt', expectedLocal: empty, source: Source(''), verifyLocal: () async => empty, networkPermitted: () => true);
+    await expectLater(send(), throwsStateError);
+    expect(history.values, isEmpty);
+    expect((await send()).recovered, isTrue);
+    expect(remote.createRequests, 1);
+    expect(history.values['file.txt']!.cloud!.fingerprint, emptyDigest);
   });
   test(
     'recovers after history failure without creating the file twice',

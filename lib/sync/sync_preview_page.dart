@@ -297,7 +297,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
         ),
         const Text(
-          'Prova manuale: puoi caricare o riprendere un singolo file non vuoto nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
+          'Prova manuale: puoi caricare o riprendere un singolo file nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
         ),
         const Text(
           'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',

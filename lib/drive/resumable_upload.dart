@@ -46,8 +46,8 @@ class ResumableDriveUpload {
         throw const FormatException('ID file Drive non valido');
       }
     }
-    if (source.length <= 0) {
-      throw UnsupportedError('File vuoti non ancora supportati');
+    if (source.length < 0) {
+      throw const FormatException('Dimensione file non valida');
     }
     void checkNetwork() {
       if (networkPermitted != null && !networkPermitted()) {
@@ -92,6 +92,24 @@ class ResumableDriveUpload {
         await sessions.save(key, session);
       }
       checkNetwork();
+      if (source.length == 0) {
+        final response = await client.put(
+          session,
+          headers: {...await headers(), 'Content-Length': '0'},
+        );
+        if (response.statusCode == 404 || response.statusCode == 410) {
+          throw StateError('Sessione Drive scaduta: verificare il file remoto prima di riprovare');
+        }
+        if (response.statusCode != 200 && response.statusCode != 201) {
+          throw StateError('Trasferimento interrotto (HTTP ${response.statusCode})');
+        }
+        final id = _fileId(response.body);
+        if (id != (existingFileId ?? newFileId)) {
+          throw StateError('Drive ha restituito un ID diverso da quello atteso');
+        }
+        await sessions.remove(key);
+        return id;
+      }
       final status = await client.put(
         session,
         headers: {
