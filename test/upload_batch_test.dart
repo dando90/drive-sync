@@ -1,0 +1,80 @@
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview.dart';
+import 'package:drivesync/sync/upload_batch.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+PreviewItem item(String path, {bool eligible = true}) =>
+    PreviewItem(path: path, action: SyncAction.upload, newRemoteFile: eligible);
+
+void main() {
+  test('uploads eligible root files in order and reports progress', () async {
+    final calls = <String>[];
+    final progress = <String>[];
+    final result = await const UploadBatch().run(
+      items: [
+        item('a'),
+        item('folder/b'),
+        item('c', eligible: false),
+        item('d'),
+      ],
+      permitted: () => true,
+      upload: (entry) async {
+        calls.add(entry.path);
+        return entry.path == 'a';
+      },
+      onProgress: (done, total, path) => progress.add('$done/$total:$path'),
+    );
+    expect(calls, ['a', 'd']);
+    expect(progress, ['0/2:a', '1/2:d']);
+    expect(result.completed, 2);
+    expect(result.cleanupPending, isTrue);
+    expect(result.error, isNull);
+  });
+  test('stops on first failure without starting following files', () async {
+    final calls = <String>[];
+    final result = await const UploadBatch().run(
+      items: [item('a'), item('b'), item('c')],
+      permitted: () => true,
+      upload: (entry) async {
+        calls.add(entry.path);
+        if (entry.path == 'b') throw StateError('failure');
+        return false;
+      },
+    );
+    expect(calls, ['a', 'b']);
+    expect(result.completed, 1);
+    expect(result.failedPath, 'b');
+    expect(result.error, isA<StateError>());
+  });
+  test('stops before next file when network or foreground is lost', () async {
+    var allowed = true;
+    final calls = <String>[];
+    final result = await const UploadBatch().run(
+      items: [item('a'), item('b')],
+      permitted: () => allowed,
+      upload: (entry) async {
+        calls.add(entry.path);
+        allowed = false;
+        return false;
+      },
+    );
+    expect(calls, ['a']);
+    expect(result.completed, 1);
+    expect(result.failedPath, 'b');
+  });
+  test('rejects duplicate or invalid paths before transferring', () async {
+    var calls = 0;
+    await expectLater(
+      const UploadBatch().run(
+        items: [item('a'), item('a')],
+        permitted: () => true,
+        upload: (_) async {
+          calls++;
+          return false;
+        },
+      ),
+      throwsFormatException,
+    );
+    expect(calls, 0);
+  });
+}

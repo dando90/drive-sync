@@ -15,6 +15,7 @@ import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
 import 'network_gate.dart';
 import 'policy_http_client.dart';
+import 'upload_batch.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -57,6 +58,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   SyncPreviewResult? _result;
   String? _error;
   bool _busy = false;
+  String? _uploadProgress;
 
   bool get _allowed => networkAllowed(
     effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
@@ -89,12 +91,56 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     super.dispose();
   }
 
-  Future<void> _upload(PreviewItem item) async {
-    if (_busy || !_allowed || !_foreground || !item.newRemoteFile) return;
+  Future<void> _uploadItems(List<PreviewItem> items) async {
+    if (_busy || !_allowed || !_foreground || items.isEmpty) return;
     setState(() {
       _busy = true;
       _error = null;
+      _uploadProgress = null;
     });
+    try {
+      final result = await const UploadBatch().run(
+        items: items,
+        permitted: () => mounted && _foreground && _allowed,
+        upload: _uploadOne,
+        onProgress: (completed, total, path) {
+          if (mounted) {
+            setState(
+              () => _uploadProgress =
+                  'Caricamento ${completed + 1} di $total: $path',
+            );
+          }
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _result = null;
+          final cleanup = result.cleanupPending
+              ? ' Alcune informazioni temporanee non sono state eliminate.'
+              : '';
+          _error = result.failedPath == null
+              ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
+              : 'Caricamento interrotto su ${result.failedPath}: ${result.error}. File completati: ${result.completed}. Calcola di nuovo l’anteprima per riprendere.$cleanup';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _result = null;
+          _error = 'Caricamento interrotto: $error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _uploadProgress = null;
+        });
+      }
+    }
+  }
+
+  Future<bool> _uploadOne(PreviewItem item) async {
     HistoryStore? history;
     PolicyHttpClient? client;
     try {
@@ -108,6 +154,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           .toList();
       if (matches.length != 1) throw StateError('File locale non trovato');
       final expected = matches.single.version;
+      item.verifyLocalVersion(expected);
       final source = await _services.local.openSource(
         widget.pair.localTreeUri,
         item.path,
@@ -166,21 +213,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           return files.length == 1 ? files.single.version : null;
         },
       );
-      if (mounted) {
-        setState(() {
-          _result = null;
-          _error = result.cleanupPending
-              ? 'File caricato e verificato; alcune informazioni temporanee non sono state eliminate.'
-              : 'File caricato e verificato su Google Drive.';
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Caricamento interrotto: $error');
+      return result.cleanupPending;
     } finally {
       client?.close();
       _uploadClient = null;
       await history?.close();
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -301,7 +338,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
           ),
           const Text(
-            'Prova manuale: puoi caricare o riprendere un singolo file nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
+            'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
           ),
           const Text(
             'La prova riguarda solo file direttamente nella cartella scelta; le sottocartelle non sono ancora supportate.',
@@ -325,6 +362,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             child: const Text('Accedi e calcola anteprima'),
           ),
           if (_busy) const LinearProgressIndicator(),
+          if (_uploadProgress != null) Text(_uploadProgress!),
           if (_error != null)
             Text(
               _error!,
@@ -332,6 +370,17 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             ),
           if (_result != null) ...[
             Text('Operazioni previste: ${_result!.items.length}'),
+            if (_result!.items.any((item) => item.newRemoteFile))
+              FilledButton(
+                onPressed: _allowed && !_busy && _foreground
+                    ? () => _uploadItems(
+                        _result!.items
+                            .where((item) => item.newRemoteFile)
+                            .toList(),
+                      )
+                    : null,
+                child: const Text('Carica tutti i file disponibili'),
+              ),
             for (final item in _result!.items)
               ListTile(
                 title: Text(item.path),
@@ -349,7 +398,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 trailing: item.newRemoteFile
                     ? TextButton(
                         onPressed: _allowed && !_busy
-                            ? () => _upload(item)
+                            ? () => _uploadItems([item])
                             : null,
                         child: const Text('Carica / riprendi'),
                       )

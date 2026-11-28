@@ -8,11 +8,22 @@ class PreviewItem {
     required this.action,
     this.newRemoteFile = false,
     this.remoteExists = false,
+    this.localVersion,
   });
   final String path;
   final SyncAction action;
   final bool newRemoteFile;
   final bool remoteExists;
+  final FileVersion? localVersion;
+
+  void verifyLocalVersion(FileVersion current) {
+    if (localVersion == null ||
+        localVersion!.fingerprint != current.fingerprint) {
+      throw StateError(
+        'File locale cambiato dopo l’anteprima: ricalcola l’anteprima',
+      );
+    }
+  }
 }
 
 class SyncPreviewResult {
@@ -163,6 +174,7 @@ class SyncPreview {
             action: action,
             newRemoteFile: candidate,
             remoteExists: remoteFile != null,
+            localVersion: candidate ? local[path] : null,
           ),
         );
       }

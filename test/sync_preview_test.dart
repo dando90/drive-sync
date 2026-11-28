@@ -38,6 +38,17 @@ void main() {
     );
     expect(result.items.single.action, SyncAction.upload);
     expect(result.items.single.newRemoteFile, isTrue);
+    expect(result.items.single.localVersion?.fingerprint, version.fingerprint);
+    expect(
+      () => result.items.single.verifyLocalVersion(version),
+      returnsNormally,
+    );
+    expect(
+      () => result.items.single.verifyLocalVersion(
+        FileVersion(fingerprint: 'changed', modifiedAt: DateTime.utc(2026)),
+      ),
+      throwsStateError,
+    );
   });
   test(
     'offers a retry for an untracked root file already present on Drive',
@@ -272,22 +283,29 @@ void main() {
     );
     expect(called, isFalse);
   });
-  test('network denied during an empty Drive scan rejects the preview', () async {
-    var allowed = true;
-    final preview = SyncPreview(
-      localScan: () async => const LocalSnapshot(files: []),
-      driveScan: () async {
-        allowed = false;
-        return const DriveInventoryResult(files: [], unsupported: []);
-      },
-      checksum: (_, __) async => 'unused',
-      history: History(),
-    );
-    await expectLater(
-      preview.inspect(pairId: '1', direction: SyncDirection.bidirectional, networkPermitted: () => allowed),
-      throwsStateError,
-    );
-  });
+  test(
+    'network denied during an empty Drive scan rejects the preview',
+    () async {
+      var allowed = true;
+      final preview = SyncPreview(
+        localScan: () async => const LocalSnapshot(files: []),
+        driveScan: () async {
+          allowed = false;
+          return const DriveInventoryResult(files: [], unsupported: []);
+        },
+        checksum: (_, __) async => 'unused',
+        history: History(),
+      );
+      await expectLater(
+        preview.inspect(
+          pairId: '1',
+          direction: SyncDirection.bidirectional,
+          networkPermitted: () => allowed,
+        ),
+        throwsStateError,
+      );
+    },
+  );
   test('invalid local paths abort preview', () async {
     final preview = SyncPreview(
       localScan: () async => LocalSnapshot(

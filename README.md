@@ -8,7 +8,7 @@ DriveSync è un prototipo Flutter per sincronizzare cartelle tra Android e Googl
 
 - Selezione di cartelle locali Android e cartelle Google Drive, con più coppie configurabili.
 - Anteprima delle operazioni e preferenze di rete generali o per coppia.
-- Caricamento manuale sperimentale di un singolo file nuovo, direttamente nella cartella selezionata. Su un dispositivo Android sono stati provati il caricamento di un file non vuoto, la successiva anteprima e il caricamento di un file vuoto.
+- Caricamento manuale sperimentale dei file nuovi, uno alla volta o in sequenza, direttamente nella cartella selezionata. Su un dispositivo Android sono stati provati singoli file vuoti e non vuoti; il caricamento in sequenza richiede ancora una prova sul dispositivo.
 
 L'accesso a Drive richiede il consenso dell'utente allo scope completo `drive`, classificato da Google come limitato. La configurazione OAuth personale è descritta nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md).
 
