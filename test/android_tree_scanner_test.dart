@@ -57,6 +57,64 @@ void main() {
     );
   });
 
+  test(
+    'inspects only the requested root file through the native adapter',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'scanRootFile');
+        expect(call.arguments['name'], 'a');
+        return [
+          {
+            'path': 'a',
+            'uri': 'content://test/document/a',
+            'size': 3,
+            'sha256': 'a' * 64,
+            'modifiedMillis': 1700000000000,
+          },
+        ];
+      });
+      final folders = AndroidLocalFolders(
+        scanner: AndroidTreeScanner(channel: channel),
+      );
+      expect(
+        (await folders.inspectRootFile('content://tree/id', 'a')).fingerprint,
+        'a' * 64,
+      );
+    },
+  );
+  test('rejects an unexpected file from targeted scanning', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {
+          'path': 'other',
+          'uri': 'content://test/document/a',
+          'size': 3,
+          'sha256': 'a' * 64,
+          'modifiedMillis': 1700000000000,
+        },
+      ],
+    );
+    await expectLater(
+      AndroidTreeScanner(
+        channel: channel,
+      ).scanRootFile('content://tree/id', 'a'),
+      throwsFormatException,
+    );
+  });
+  test('propagates revoked access during targeted scanning', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => throw PlatformException(code: 'scan_failed'),
+    );
+    await expectLater(
+      AndroidTreeScanner(
+        channel: channel,
+      ).scanRootFile('content://tree/id', 'a'),
+      throwsA(isA<PlatformException>()),
+    );
+  });
+
   test('returns empty directories separately from files', () async {
     messenger.setMockMethodCallHandler(
       channel,

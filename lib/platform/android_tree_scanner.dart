@@ -31,10 +31,23 @@ class AndroidTreeScanner {
   Future<List<AndroidScannedFile>> scan(String treeUri) async =>
       (await scanSnapshot(treeUri)).files;
 
-  Future<AndroidTreeSnapshot> scanSnapshot(String treeUri) async {
-    final raw = await _channel.invokeListMethod<Object?>('scanTree', {
-      'treeUri': treeUri,
-    });
+  Future<AndroidTreeSnapshot> scanSnapshot(String treeUri) => _scan(treeUri);
+
+  Future<AndroidScannedFile> scanRootFile(String treeUri, String name) async {
+    final snapshot = await _scan(treeUri, rootFile: name);
+    if (snapshot.files.length != 1 ||
+        snapshot.files.single.path != name ||
+        snapshot.directories.isNotEmpty) {
+      throw const FormatException('File locale non valido');
+    }
+    return snapshot.files.single;
+  }
+
+  Future<AndroidTreeSnapshot> _scan(String treeUri, {String? rootFile}) async {
+    final raw = await _channel.invokeListMethod<Object?>(
+      rootFile == null ? 'scanTree' : 'scanRootFile',
+      {'treeUri': treeUri, if (rootFile != null) 'name': rootFile},
+    );
     if (raw == null) {
       throw const FormatException('Scansione locale non disponibile');
     }

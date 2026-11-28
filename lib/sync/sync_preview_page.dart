@@ -202,11 +202,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         source: source,
         networkPermitted: permitted,
         verifyLocal: () async {
-          final scan = await _services.local.scan(widget.pair.localTreeUri);
-          final files = scan.files
-              .where((file) => file.path == item.path)
-              .toList();
-          return files.length == 1 ? files.single.version : null;
+          return _services.local.inspectRootFile(
+            widget.pair.localTreeUri,
+            item.path,
+          );
         },
       );
       return result.cleanupPending;

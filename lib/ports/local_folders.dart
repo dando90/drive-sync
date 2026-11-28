@@ -7,6 +7,9 @@ abstract interface class LocalFolders {
   Future<String?> pickFolder();
   Future<LocalSnapshot> scan(String treeUri);
 
+  /// Read a single root file with verified metadata and content fingerprint.
+  Future<FileVersion> inspectRootFile(String treeUri, String name);
+
   /// Reject missing, ambiguous or changed files before exposing a source.
   /// The fingerprint must match [expected], even if the path still exists.
   Future<UploadSource> openSource(

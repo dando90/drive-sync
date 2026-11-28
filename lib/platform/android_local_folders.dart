@@ -22,17 +22,19 @@ class AndroidLocalFolders implements LocalFolders {
   }
 
   @override
+  Future<FileVersion> inspectRootFile(String treeUri, String name) async =>
+      (await _scanner.scanRootFile(treeUri, name)).version;
+
+  @override
   Future<UploadSource> openSource(
     String treeUri,
     String path,
     FileVersion expected,
   ) async {
-    final result = await _scanner.scanSnapshot(treeUri);
-    final matches = result.files.where((file) => file.path == path).toList();
-    if (matches.length != 1 ||
-        matches.single.version.fingerprint != expected.fingerprint) {
+    final file = await _scanner.scanRootFile(treeUri, path);
+    if (file.version.fingerprint != expected.fingerprint) {
       throw StateError('File locale non trovato o modificato');
     }
-    return AndroidUploadSource(matches.single);
+    return AndroidUploadSource(file);
   }
 }

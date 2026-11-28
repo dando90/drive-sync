@@ -49,14 +49,15 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "scanTree") {
+                if (call.method == "scanTree" || call.method == "scanRootFile") {
                     val rawUri = call.argument<String>("treeUri")
-                    if (rawUri.isNullOrEmpty()) {
+                    val name = call.argument<String>("name")
+                    if (rawUri.isNullOrEmpty() || (call.method == "scanRootFile" && name.isNullOrEmpty())) {
                         result.error("invalid_tree", "Cartella non valida", null)
                     } else {
                         scannerExecutor.execute {
                             try {
-                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri))
+                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri), if (call.method == "scanRootFile") name else null)
                                 runOnUiThread { result.success(files) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("scan_failed", e.message, null) }

@@ -10,7 +10,10 @@ import java.security.MessageDigest
 class SafScanner(private val resolver: ContentResolver) {
     private data class Directory(val id: String, val prefix: String)
 
-    fun scan(tree: Uri): List<Map<String, Any>> {
+    fun scan(tree: Uri, rootFile: String? = null): List<Map<String, Any>> {
+        if (rootFile != null) {
+            require(rootFile.isNotEmpty() && rootFile != "." && rootFile != ".." && !rootFile.contains('/') && !rootFile.contains('\\')) { "Nome non valido" }
+        }
         val result = mutableListOf<Map<String, Any>>()
         val pending = ArrayDeque<Directory>()
         val visited = mutableSetOf<String>()
@@ -38,7 +41,9 @@ class SafScanner(private val resolver: ContentResolver) {
                     require(name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) { "Nome non valido" }
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
                     val path = directory.prefix + name
+                    if (rootFile != null && name != rootFile) continue
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        check(rootFile == null) { "Il percorso è una cartella" }
                         result.add(mapOf("type" to "directory", "path" to path))
                         pending.add(Directory(id, "$path/"))
                         continue
@@ -72,6 +77,7 @@ class SafScanner(private val resolver: ContentResolver) {
                 }
             }
         }
+        if (rootFile != null) check(result.size == 1) { "File locale non trovato" }
         return result
     }
 
