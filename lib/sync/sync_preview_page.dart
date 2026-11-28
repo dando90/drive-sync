@@ -61,6 +61,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   SyncPreviewResult? _result;
   String? _error;
   bool _busy = false;
+  bool _uploading = false;
+  bool _interruptedByBackground = false;
   String? _uploadProgress;
 
   bool get _allowed => networkAllowed(
@@ -81,7 +83,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _uploadClient?.close();
+    if (!_foreground) {
+      if (_uploading) _interruptedByBackground = true;
+      _uploadClient?.close();
+    }
   }
 
   @override
@@ -90,6 +95,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     WidgetsBinding.instance.removeObserver(this);
     _uploadClient?.close();
     _previewClient?.close();
+    unawaited(_services.displayAwake.setEnabled(false).catchError((_) {}));
     _gate.dispose();
     super.dispose();
   }
@@ -100,8 +106,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _busy = true;
       _error = null;
       _uploadProgress = null;
+      _uploading = true;
+      _interruptedByBackground = false;
     });
     try {
+      await _services.displayAwake.setEnabled(true);
+      if (!mounted || !_foreground) throw StateError('App non attiva');
       final result = await const UploadBatch().run(
         items: items,
         permitted: () => mounted && _foreground && _allowed,
@@ -123,6 +133,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               : '';
           _error = result.failedPath == null
               ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
+              : _interruptedByBackground
+              ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. File completati: ${result.completed}. Riapri l’app e ricalcola l’anteprima per riprendere.$cleanup'
               : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
         });
       }
@@ -130,10 +142,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(() {
           _result = null;
-          _error = 'Caricamento interrotto: ${uploadErrorMessage(error)}';
+          _error = _interruptedByBackground
+              ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. Riapri l’app e ricalcola l’anteprima per riprendere.'
+              : 'Caricamento interrotto: ${uploadErrorMessage(error)}';
         });
       }
     } finally {
+      try {
+        await _services.displayAwake.setEnabled(false);
+      } catch (_) {
+        // The Activity also clears the window flag when it is destroyed.
+      }
+      _uploading = false;
       if (mounted) {
         setState(() {
           _busy = false;
@@ -389,7 +409,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
           ),
           const Text(
-            'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Mantieni l’app aperta durante la prova.',
+            'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Durante il caricamento lo schermo rimane acceso: mantieni l’app in primo piano.',
           ),
           const Text(
             'Le cartelle necessarie ai file possono essere create su Drive; le cartelle vuote non sono ancora sincronizzate.',

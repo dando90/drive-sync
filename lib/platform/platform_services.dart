@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../ports/drive_auth.dart';
+import '../ports/display_awake.dart';
 import '../ports/local_folders.dart';
 import '../ports/network_events.dart';
 import '../ports/secret_vault.dart';
@@ -9,6 +10,7 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/upload_source.dart';
 import 'android_local_folders.dart';
+import 'android_display_awake.dart';
 import 'android_foreground_guard.dart';
 import 'google_drive_sign_in.dart';
 import 'network_monitor.dart';
@@ -24,6 +26,7 @@ class PlatformServices {
     required this.openHistory,
     required this.runGuard,
     required this.vault,
+    required this.displayAwake,
   });
   final LocalFolders local;
   final NetworkEvents network;
@@ -31,6 +34,7 @@ class PlatformServices {
   final Future<HistoryStore> Function() openHistory;
   final SyncRunGuard runGuard;
   final SecretVault vault;
+  final DisplayAwake displayAwake;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -41,6 +45,7 @@ class PlatformServices {
         openHistory: SqliteSyncHistory.open,
         runGuard: AndroidForegroundGuard(),
         vault: PlatformSecretVault(),
+        displayAwake: AndroidDisplayAwake(),
       );
     }
     return PlatformServices(
@@ -51,8 +56,14 @@ class PlatformServices {
           throw UnsupportedError('Piattaforma non ancora supportata'),
       runGuard: _UnsupportedGuard(),
       vault: PlatformSecretVault(),
+      displayAwake: _UnsupportedDisplayAwake(),
     );
   }
+}
+
+class _UnsupportedDisplayAwake implements DisplayAwake {
+  @override
+  Future<void> setEnabled(bool enabled) async {}
 }
 
 class _UnsupportedGuard implements SyncRunGuard {

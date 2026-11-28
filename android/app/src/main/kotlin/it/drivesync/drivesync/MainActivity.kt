@@ -3,6 +3,7 @@ package it.drivesync.drivesync
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import java.util.concurrent.Executors
 import java.util.UUID
 import io.flutter.embedding.android.FlutterActivity
@@ -33,6 +34,20 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/display")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "setAwake") {
+                    result.notImplemented()
+                } else {
+                    val enabled = call.argument<Boolean>("enabled")
+                    if (enabled == null) result.error("invalid_argument", "Impostazione display non valida", null)
+                    else {
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/run_guard")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
