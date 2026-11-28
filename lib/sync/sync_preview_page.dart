@@ -148,13 +148,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (account == null || _signIn.accountId != account) {
         throw StateError('Accedi nuovamente e verifica l’account Google');
       }
-      final snapshot = await _services.local.scan(widget.pair.localTreeUri);
-      final matches = snapshot.files
-          .where((file) => file.path == item.path)
-          .toList();
-      if (matches.length != 1) throw StateError('File locale non trovato');
-      final expected = matches.single.version;
-      item.verifyLocalVersion(expected);
+      final expected = item.localVersion;
+      if (expected == null) throw StateError('Anteprima non valida');
+      // openSource re-scans and checks the preview fingerprint before opening.
       final source = await _services.local.openSource(
         widget.pair.localTreeUri,
         item.path,

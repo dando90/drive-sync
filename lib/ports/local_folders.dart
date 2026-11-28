@@ -6,6 +6,9 @@ import '../sync/upload_source.dart';
 abstract interface class LocalFolders {
   Future<String?> pickFolder();
   Future<LocalSnapshot> scan(String treeUri);
+
+  /// Reject missing, ambiguous or changed files before exposing a source.
+  /// The fingerprint must match [expected], even if the path still exists.
   Future<UploadSource> openSource(
     String treeUri,
     String path,

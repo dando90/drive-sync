@@ -1,4 +1,5 @@
 import 'package:drivesync/platform/android_tree_scanner.dart';
+import 'package:drivesync/platform/android_local_folders.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,32 @@ void main() {
     ).scan('content://tree/id');
     expect(result.single.path, 'folder/a');
     expect(result.single.version.fingerprint, 'a' * 64);
+  });
+
+  test('opening a source rejects a file changed since preview', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {
+          'path': 'a',
+          'uri': 'content://test/document/a',
+          'size': 3,
+          'sha256': 'b' * 64,
+          'modifiedMillis': 1700000000000,
+        },
+      ],
+    );
+    final folders = AndroidLocalFolders(
+      scanner: AndroidTreeScanner(channel: channel),
+    );
+    final expected = FileVersion(
+      fingerprint: 'a' * 64,
+      modifiedAt: DateTime.utc(2025),
+    );
+    await expectLater(
+      folders.openSource('content://tree/id', 'a', expected),
+      throwsStateError,
+    );
   });
 
   test('returns empty directories separately from files', () async {
