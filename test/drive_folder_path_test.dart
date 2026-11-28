@@ -1,0 +1,129 @@
+import 'dart:convert';
+import 'package:drivesync/drive/drive_folder_path.dart';
+import 'package:drivesync/drive/drive_lookup.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  const mime = 'application/vnd.google-apps.folder';
+  test('resolves and checks every existing component', () async {
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      if (request.url.path == '/drive/v3/files') {
+        final query = request.url.queryParameters['q']!;
+        final first = query.contains("'root-id' in parents");
+        return http.Response(
+          jsonEncode({
+            'files': [
+              {
+                'id': first ? 'id-a' : 'id-b',
+                'name': first ? 'a' : 'b',
+                'mimeType': mime,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      final first = request.url.path.endsWith('id-a');
+      return http.Response(
+        jsonEncode({
+          'id': first ? 'id-a' : 'id-b',
+          'name': first ? 'a' : 'b',
+          'mimeType': mime,
+          'parents': [first ? 'root-id' : 'id-a'],
+          'trashed': false,
+        }),
+        200,
+      );
+    });
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    expect(
+      await resolver.resolve(
+        rootId: 'root-id',
+        relativePath: 'a/b',
+        networkPermitted: () => true,
+      ),
+      'id-b',
+    );
+    expect(calls, 4);
+  });
+  test('missing component returns null without creating anything', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      return http.Response('{"files":[]}', 200);
+    });
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    expect(
+      await resolver.resolve(
+        rootId: 'root-id',
+        relativePath: 'a',
+        networkPermitted: () => true,
+      ),
+      isNull,
+    );
+  });
+  test('a file at a folder path is a conflict', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"files":[{"id":"id","name":"a","mimeType":"text/plain"}]}',
+        200,
+      ),
+    );
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    await expectLater(
+      resolver.resolve(
+        rootId: 'root-id',
+        relativePath: 'a',
+        networkPermitted: () => true,
+      ),
+      throwsStateError,
+    );
+  });
+  test('rejects traversal and forbidden network', () async {
+    final client = MockClient((_) async => throw StateError('unexpected call'));
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    await expectLater(
+      resolver.resolve(
+        rootId: 'root-id',
+        relativePath: '../a',
+        networkPermitted: () => true,
+      ),
+      throwsFormatException,
+    );
+    await expectLater(
+      resolver.resolve(
+        rootId: 'root-id',
+        relativePath: '',
+        networkPermitted: () => false,
+      ),
+      throwsStateError,
+    );
+  });
+}
