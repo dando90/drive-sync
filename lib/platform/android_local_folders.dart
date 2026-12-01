@@ -30,6 +30,13 @@ class AndroidLocalFolders implements LocalFolders {
       (await _scanner.scanRelativeFile(treeUri, path)).version;
 
   @override
+  Future<FileVersion?> inspectFileIfPresent(
+    String treeUri,
+    String path,
+  ) async =>
+      (await _scanner.inspectRelativeFileIfPresent(treeUri, path))?.version;
+
+  @override
   Future<UploadSource> openSource(
     String treeUri,
     String path,

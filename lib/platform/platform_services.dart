@@ -74,6 +74,11 @@ class _UnsupportedGuard implements SyncRunGuard {
 
 class _UnsupportedLocal implements LocalFolders {
   @override
+  Future<FileVersion?> inspectFileIfPresent(
+    String treeUri,
+    String path,
+  ) async => throw UnsupportedError('Piattaforma non ancora supportata');
+  @override
   Future<FileVersion> inspectRelativeFile(String treeUri, String path) async =>
       throw UnsupportedError('Piattaforma non ancora supportata');
   @override

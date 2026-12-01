@@ -64,14 +64,38 @@ class AndroidTreeScanner {
     return snapshot.files.single;
   }
 
+  /// Returns null only after a successful targeted traversal establishes that
+  /// the path is absent. Permission failures and directory conflicts throw.
+  Future<AndroidScannedFile?> inspectRelativeFileIfPresent(
+    String treeUri,
+    String path,
+  ) async {
+    if (path.contains(r'\') ||
+        path
+            .split('/')
+            .any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso file non valido');
+    }
+    final snapshot = await _scan(treeUri, rootFile: path, inspect: true);
+    if (snapshot.directories.isNotEmpty ||
+        snapshot.files.length > 1 ||
+        (snapshot.files.isNotEmpty && snapshot.files.single.path != path)) {
+      throw const FormatException('File locale non valido');
+    }
+    return snapshot.files.isEmpty ? null : snapshot.files.single;
+  }
+
   Future<AndroidTreeSnapshot> _scan(
     String treeUri, {
     String? rootFile,
     bool relative = false,
+    bool inspect = false,
   }) async {
     final raw = await _channel.invokeListMethod<Object?>(
       rootFile == null
           ? 'scanTree'
+          : inspect
+          ? 'inspectRelativeFile'
           : relative
           ? 'scanRelativeFile'
           : 'scanRootFile',

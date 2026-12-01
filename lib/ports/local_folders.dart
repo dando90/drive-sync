@@ -11,6 +11,10 @@ abstract interface class LocalFolders {
   Future<FileVersion> inspectRootFile(String treeUri, String name);
   Future<FileVersion> inspectRelativeFile(String treeUri, String path);
 
+  /// Null means confirmed absence after a complete traversal; inaccessible,
+  /// incomplete, ambiguous or directory-conflicting paths must throw.
+  Future<FileVersion?> inspectFileIfPresent(String treeUri, String path);
+
   /// Reject missing, ambiguous or changed files before exposing a source.
   /// The fingerprint must match [expected], even if the path still exists.
   Future<UploadSource> openSource(

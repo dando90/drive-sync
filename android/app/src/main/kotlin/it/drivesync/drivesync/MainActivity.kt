@@ -64,7 +64,7 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "scanTree" || call.method == "scanRootFile" || call.method == "scanRelativeFile") {
+                if (call.method == "scanTree" || call.method == "scanRootFile" || call.method == "scanRelativeFile" || call.method == "inspectRelativeFile") {
                     val rawUri = call.argument<String>("treeUri")
                     val name = call.argument<String>("name")
                     if (rawUri.isNullOrEmpty() || (call.method != "scanTree" && name.isNullOrEmpty()) || (call.method == "scanRootFile" && name?.contains('/') == true)) {
@@ -72,7 +72,7 @@ class MainActivity : FlutterActivity() {
                     } else {
                         scannerExecutor.execute {
                             try {
-                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri), if (call.method == "scanTree") null else name)
+                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri), if (call.method == "scanTree") null else name, call.method == "inspectRelativeFile")
                                 runOnUiThread { result.success(files) }
                             } catch (e: SecurityException) {
                                 runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }

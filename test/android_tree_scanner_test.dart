@@ -215,4 +215,49 @@ void main() {
       throwsFormatException,
     );
   });
+  test('distinguishes confirmed absence from failed targeted scans', () async {
+    final scanner = AndroidTreeScanner(channel: channel);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'inspectRelativeFile');
+      expect(call.arguments['name'], 'folder/file.txt');
+      return [];
+    });
+    expect(
+      await scanner.inspectRelativeFileIfPresent(
+        'content://tree/id',
+        'folder/file.txt',
+      ),
+      isNull,
+    );
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => throw PlatformException(code: 'local_access_lost'),
+    );
+    await expectLater(
+      scanner.inspectRelativeFileIfPresent(
+        'content://tree/id',
+        'folder/file.txt',
+      ),
+      throwsA(isA<PlatformException>()),
+    );
+    await expectLater(
+      scanner.inspectRelativeFileIfPresent('content://tree/id', '../file'),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects unexpected results during absence inspection', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {'type': 'directory', 'path': 'folder/file.txt'},
+      ],
+    );
+    await expectLater(
+      AndroidTreeScanner(
+        channel: channel,
+      ).inspectRelativeFileIfPresent('content://tree/id', 'folder/file.txt'),
+      throwsFormatException,
+    );
+  });
 }

@@ -10,7 +10,8 @@ import java.security.MessageDigest
 class SafScanner(private val resolver: ContentResolver) {
     private data class Directory(val id: String, val prefix: String)
 
-    fun scan(tree: Uri, targetFile: String? = null): List<Map<String, Any>> {
+    fun scan(tree: Uri, targetFile: String? = null, allowMissing: Boolean = false): List<Map<String, Any>> {
+        require(!allowMissing || targetFile != null) { "Percorso richiesto" }
         if (targetFile != null) {
             require(!targetFile.contains('\\') && targetFile.split('/').all { it.isNotEmpty() && it != "." && it != ".." }) { "Percorso non valido" }
         }
@@ -34,6 +35,7 @@ class SafScanner(private val resolver: ContentResolver) {
             val cursor = resolver.query(children, columns, null, null, null)
                 ?: throw IllegalStateException("Impossibile leggere la cartella")
             cursor.use { rows ->
+                rows.requireComplete()
                 while (rows.moveToNext()) {
                     val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
@@ -42,6 +44,9 @@ class SafScanner(private val resolver: ContentResolver) {
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
                     val path = directory.prefix + name
                     if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
+                    val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                    val flags = if (flagsIndex >= 0 && !rows.isNull(flagsIndex)) rows.getInt(flagsIndex) else 0
+                    check(flags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Documento parziale: $path" }
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         check(targetFile == null || path != targetFile) { "Il percorso è una cartella" }
                         if (targetFile == null) result.add(mapOf("type" to "directory", "path" to path))
@@ -49,8 +54,6 @@ class SafScanner(private val resolver: ContentResolver) {
                         continue
                     }
                     check(targetFile == null || path == targetFile) { "Un componente del percorso non è una cartella" }
-                    val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
-                    val flags = if (flagsIndex >= 0 && !rows.isNull(flagsIndex)) rows.getInt(flagsIndex) else 0
                     check(flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT == 0) { "Documento virtuale non supportato: $path" }
                     val expectedTime = rows.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                     val expectedSize = rows.requiredLong(DocumentsContract.Document.COLUMN_SIZE)
@@ -76,9 +79,10 @@ class SafScanner(private val resolver: ContentResolver) {
                     val hash = digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
                     result.add(mapOf("type" to "file", "path" to path, "uri" to fileUri.toString(), "size" to expectedSize, "sha256" to hash, "modifiedMillis" to expectedTime))
                 }
+                rows.requireComplete()
             }
         }
-        if (targetFile != null) check(result.size == 1) { "File locale non trovato" }
+        if (targetFile != null && !allowMissing) check(result.size == 1) { "File locale non trovato" }
         return result
     }
 
@@ -86,6 +90,11 @@ class SafScanner(private val resolver: ContentResolver) {
         val index = getColumnIndex(column)
         check(index >= 0 && !isNull(index)) { "Metadati mancanti: $column" }
         return getString(index)
+    }
+
+    private fun Cursor.requireComplete() {
+        check(!extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) { "Scansione cartella incompleta" }
+        check(!extras.containsKey(DocumentsContract.EXTRA_ERROR)) { "Errore durante la scansione della cartella" }
     }
 
     private fun Cursor.requiredLong(column: String): Long {
