@@ -14,59 +14,123 @@ class MemoryStage implements DownloadStage {
   @override
   Future<void> append(Uint8List data) async => bytes.addAll(data);
   @override
-  Future<void> verifyAndCommit(
-      {required int length, required String sha256}) async {
+  Future<void> verifyAndCommit({
+    required int length,
+    required String sha256,
+  }) async {
     if (bytes.length != length) throw StateError('bad size');
     committed = true;
   }
 }
 
 void main() {
-  test('resumes from validated server range and commits after complete stream',
-      () async {
-    final stage = MemoryStage([1, 2]);
-    final client = MockClient((request) async {
-      expect(request.headers['Range'], 'bytes=2-');
-      return http.Response.bytes([3, 4], 206,
-          headers: {'content-range': 'bytes 2-3/4'});
-    });
-    await DriveDownload(client: client, headers: () async => {}).download(
+  test(
+    'resumes from validated server range and commits after complete stream',
+    () async {
+      final stage = MemoryStage([1, 2]);
+      final client = MockClient((request) async {
+        expect(request.headers['Range'], 'bytes=2-');
+        return http.Response.bytes(
+          [3, 4],
+          206,
+          headers: {'content-range': 'bytes 2-3/4'},
+        );
+      });
+      await DriveDownload(client: client, headers: () async => {}).download(
         fileId: 'id',
         expectedSize: 4,
         sha256: 'a' * 64,
         stage: stage,
-        networkPermitted: () => true);
-    expect(stage.bytes, [1, 2, 3, 4]);
-    expect(stage.committed, isTrue);
-  });
-  test('does not append or commit when server ignores a resume range',
-      () async {
-    final stage = MemoryStage([1, 2]);
-    final client =
-        MockClient((request) async => http.Response.bytes([1, 2, 3, 4], 200));
-    await expectLater(
+        networkPermitted: () => true,
+        verifyRemote: () async {},
+      );
+      expect(stage.bytes, [1, 2, 3, 4]);
+      expect(stage.committed, isTrue);
+    },
+  );
+  test(
+    'does not append or commit when server ignores a resume range',
+    () async {
+      final stage = MemoryStage([1, 2]);
+      final client = MockClient(
+        (request) async => http.Response.bytes([1, 2, 3, 4], 200),
+      );
+      await expectLater(
         DriveDownload(client: client, headers: () async => {}).download(
-            fileId: 'id',
-            expectedSize: 4,
-            sha256: 'a' * 64,
-            stage: stage,
-            networkPermitted: () => true),
-        throwsStateError);
-    expect(stage.bytes, [1, 2]);
-    expect(stage.committed, isFalse);
-  });
+          fileId: 'id',
+          expectedSize: 4,
+          sha256: 'a' * 64,
+          stage: stage,
+          networkPermitted: () => true,
+          verifyRemote: () async {},
+        ),
+        throwsStateError,
+      );
+      expect(stage.bytes, [1, 2]);
+      expect(stage.committed, isFalse);
+    },
+  );
   test('does not commit a truncated download', () async {
     final stage = MemoryStage([]);
-    final client =
-        MockClient((request) async => http.Response.bytes([1, 2], 200));
+    final client = MockClient(
+      (request) async => http.Response.bytes([1, 2], 200),
+    );
     await expectLater(
-        DriveDownload(client: client, headers: () async => {}).download(
-            fileId: 'id',
-            expectedSize: 4,
-            sha256: 'a' * 64,
-            stage: stage,
-            networkPermitted: () => true),
-        throwsStateError);
+      DriveDownload(client: client, headers: () async => {}).download(
+        fileId: 'id',
+        expectedSize: 4,
+        sha256: 'a' * 64,
+        stage: stage,
+        networkPermitted: () => true,
+        verifyRemote: () async {},
+      ),
+      throwsStateError,
+    );
     expect(stage.committed, isFalse);
   });
+  test(
+    'does not commit a completed stage if the remote file changed',
+    () async {
+      final stage = MemoryStage([1, 2, 3, 4]);
+      final client = MockClient(
+        (_) async => throw StateError('unexpected network request'),
+      );
+      await expectLater(
+        DriveDownload(client: client, headers: () async => {}).download(
+          fileId: 'id',
+          expectedSize: 4,
+          sha256: 'a' * 64,
+          stage: stage,
+          networkPermitted: () => true,
+          verifyRemote: () async => throw StateError('remote changed'),
+        ),
+        throwsStateError,
+      );
+      expect(stage.committed, isFalse);
+    },
+  );
+  test(
+    'does not commit when network is lost during remote verification',
+    () async {
+      final stage = MemoryStage([1, 2, 3, 4]);
+      var allowed = true;
+      final client = MockClient(
+        (_) async => throw StateError('unexpected network request'),
+      );
+      await expectLater(
+        DriveDownload(client: client, headers: () async => {}).download(
+          fileId: 'id',
+          expectedSize: 4,
+          sha256: 'a' * 64,
+          stage: stage,
+          networkPermitted: () => allowed,
+          verifyRemote: () async {
+            allowed = false;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(stage.committed, isFalse);
+    },
+  );
 }

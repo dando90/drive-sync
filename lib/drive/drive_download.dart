@@ -22,6 +22,7 @@ class DriveDownload {
     required String sha256,
     required DownloadStage stage,
     required bool Function() networkPermitted,
+    required Future<void> Function() verifyRemote,
   }) async {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(fileId) ||
         expectedSize < 0 ||
@@ -32,16 +33,27 @@ class DriveDownload {
     if (offset < 0 || offset > expectedSize) {
       throw StateError('File temporaneo non valido');
     }
-    if (offset == expectedSize && expectedSize > 0) {
+    Future<void> verifyAndCommit() async {
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      await verifyRemote();
+      if (!networkPermitted()) throw StateError('Rete non consentita');
       await stage.verifyAndCommit(
-          length: expectedSize, sha256: sha256.toLowerCase());
+        length: expectedSize,
+        sha256: sha256.toLowerCase(),
+      );
+    }
+
+    if (offset == expectedSize && expectedSize > 0) {
+      await verifyAndCommit();
       return;
     }
     if (!networkPermitted()) throw StateError('Rete non consentita');
     final request = http.Request(
-        'GET',
-        Uri.https(
-            'www.googleapis.com', '/drive/v3/files/$fileId', {'alt': 'media'}));
+      'GET',
+      Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
+        'alt': 'media',
+      }),
+    );
     request.headers.addAll(await headers());
     if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
     final response = await client.send(request);
@@ -70,7 +82,6 @@ class DriveDownload {
       received += chunk.length;
     }
     if (received != expectedSize) throw StateError('Download interrotto');
-    await stage.verifyAndCommit(
-        length: expectedSize, sha256: sha256.toLowerCase());
+    await verifyAndCommit();
   }
 }
