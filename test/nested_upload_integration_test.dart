@@ -8,6 +8,8 @@ import 'package:drivesync/drive/drive_lookup.dart';
 import 'package:drivesync/drive/new_file_upload.dart';
 import 'package:drivesync/drive/resumable_upload.dart';
 import 'package:drivesync/drive/secure_upload_sessions.dart';
+import 'package:drivesync/sync/empty_directory_upload.dart';
+import 'package:drivesync/sync/storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -117,6 +119,59 @@ class FakeDrive {
 }
 
 void main() {
+  test(
+    'creates an empty nested path and reuses it without duplicates',
+    () async {
+      final remote = FakeDrive();
+      final vault = MemoryVault();
+      final guard = MemoryGuard();
+      Future<Map<String, String>> headers() async => {};
+      final lookup = DriveLookup(
+        client: remote.client,
+        headers: headers,
+        networkPermitted: () => true,
+      );
+      final ids = DriveIdReservations(
+        client: remote.client,
+        headers: headers,
+        vault: vault,
+      );
+      final creator = DriveFolderCreator(
+        client: remote.client,
+        headers: headers,
+        lookup: lookup,
+        ids: ids,
+        guard: guard,
+      );
+      final resolver = DriveFolderPath(lookup);
+      Future<void> run() => const EmptyDirectoryUpload().run(
+        path: 'a/b',
+        permitted: () => true,
+        scan: () async =>
+            const LocalSnapshot(files: [], directories: ['a', 'a/b']),
+        create: (path) async {
+          await resolver.ensure(
+            rootId: 'root-id',
+            relativePath: path,
+            networkPermitted: () => true,
+            ensureFolder: (parent, name) => creator.ensureFolder(
+              pairId: 'pair',
+              expectedAccountId: 'account',
+              currentAccountId: 'account',
+              parentId: parent,
+              name: name,
+              networkPermitted: () => true,
+            ),
+          );
+        },
+      );
+      await run();
+      await run();
+      expect(remote.folderCreates, 2);
+      expect(remote.entries.length, 2);
+      expect(vault.values, isEmpty);
+    },
+  );
   test(
     'nested upload resumes after lost folder and file responses without duplicates',
     () async {

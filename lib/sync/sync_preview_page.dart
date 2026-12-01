@@ -19,6 +19,7 @@ import 'network_gate.dart';
 import 'policy_http_client.dart';
 import 'upload_batch.dart';
 import 'local_error_message.dart';
+import 'empty_directory_upload.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -286,6 +287,109 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _createEmptyDirectories(List<String> paths) async {
+    if (_busy || !_allowed || !_foreground || paths.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _uploading = true;
+      _interruptedByBackground = false;
+      _error = null;
+    });
+    PolicyHttpClient? client;
+    var completed = 0;
+    try {
+      await _services.displayAwake.setEnabled(true);
+      final account = widget.pair.driveAccountId;
+      if (account == null || _signIn.accountId != account) {
+        throw StateError('Accedi nuovamente e verifica l’account Google');
+      }
+      bool permitted() => mounted && _foreground && _allowed;
+      if (!permitted()) {
+        throw StateError('Rete non consentita o app non attiva');
+      }
+      client = PolicyHttpClient(
+        http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _uploadClient = client;
+      final lookup = DriveLookup(
+        client: client,
+        headers: _signIn.headers,
+        networkPermitted: permitted,
+      );
+      final creator = DriveFolderCreator(
+        client: client,
+        headers: _signIn.headers,
+        lookup: lookup,
+        ids: DriveIdReservations(
+          client: client,
+          headers: _signIn.headers,
+          vault: _services.vault,
+        ),
+        guard: _services.runGuard,
+      );
+      final resolver = DriveFolderPath(lookup);
+      for (final path in paths) {
+        if (mounted) {
+          setState(
+            () => _uploadProgress =
+                'Creazione cartella ${completed + 1} di ${paths.length}: $path',
+          );
+        }
+        await const EmptyDirectoryUpload().run(
+          path: path,
+          permitted: permitted,
+          scan: () => _services.local.scan(widget.pair.localTreeUri),
+          create: (folderPath) async {
+            await resolver.ensure(
+              rootId: widget.pair.driveFolderId,
+              relativePath: folderPath,
+              networkPermitted: permitted,
+              ensureFolder: (parent, name) => creator.ensureFolder(
+                pairId: widget.pair.id,
+                expectedAccountId: account,
+                currentAccountId: _signIn.accountId ?? '',
+                parentId: parent,
+                name: name,
+                networkPermitted: permitted,
+              ),
+            );
+          },
+        );
+        completed++;
+      }
+      if (mounted) {
+        setState(
+          () => _error = '$completed cartelle create o già presenti su Drive.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = _interruptedByBackground
+              ? 'Creazione interrotta perché l’app non era più in primo piano. Ricalcola l’anteprima per riprendere. Cartelle completate: $completed.'
+              : 'Creazione delle cartelle interrotta: ${directoryErrorMessage(error)} Cartelle completate: $completed.',
+        );
+      }
+    } finally {
+      client?.close();
+      _uploadClient = null;
+      try {
+        await _services.displayAwake.setEnabled(false);
+      } catch (_) {}
+      _uploading = false;
+      if (mounted) {
+        setState(() {
+          _result = null;
+          _busy = false;
+          _uploadProgress = null;
+        });
+      }
+    }
+  }
+
   Future<void> _run() async {
     if (!_allowed || _busy) return;
     if (widget.pair.driveAccountId == null) {
@@ -420,7 +524,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Durante il caricamento lo schermo rimane acceso: mantieni l’app in primo piano.',
           ),
           const Text(
-            'Le cartelle necessarie ai file possono essere create su Drive; le cartelle vuote non sono ancora sincronizzate.',
+            'Le cartelle necessarie ai file possono essere create su Drive; le cartelle vuote locali possono essere create separatamente.',
           ),
           const SizedBox(height: 8),
           const Text(
@@ -482,7 +586,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                     : null,
               ),
             if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
-              const Text('Cartelle vuote non ancora sincronizzabili:'),
+              const Text('Cartelle vuote da controllare:'),
+              if (_result!.localEmptyDirectories.isNotEmpty)
+                TextButton(
+                  onPressed: _allowed && !_busy && _foreground
+                      ? () => _createEmptyDirectories(
+                          _result!.localEmptyDirectories,
+                        )
+                      : null,
+                  child: const Text('Crea cartelle vuote su Drive'),
+                ),
               for (final path in _result!.emptyDirectoriesNotSynced) Text(path),
             ],
             if (_result!.unsupported.isNotEmpty) ...[

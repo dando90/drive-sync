@@ -31,10 +31,12 @@ class SyncPreviewResult {
     required this.items,
     required this.unsupported,
     this.emptyDirectoriesNotSynced = const [],
+    this.localEmptyDirectories = const [],
   });
   final List<PreviewItem> items;
   final List<String> unsupported;
   final List<String> emptyDirectoriesNotSynced;
+  final List<String> localEmptyDirectories;
 }
 
 /// Plans actions from complete snapshots without mutating either side or history.
@@ -188,6 +190,7 @@ class SyncPreview {
         !directories.any((item) => item.startsWith('$path/'));
     final remoteDirectories = inventory.directories.toSet();
     final emptyWarnings = <String>[];
+    final localEmpty = <String>[];
     if (direction != SyncDirection.cloudToLocal) {
       for (final path in localDirectories) {
         if (emptyDir(path, local.keys, localDirectories) &&
@@ -195,6 +198,7 @@ class SyncPreview {
             !underAny(path, unsupported) &&
             !underAny(path, roots)) {
           emptyWarnings.add('Solo sul telefono: $path');
+          localEmpty.add(path);
         }
       }
     }
@@ -209,11 +213,13 @@ class SyncPreview {
       }
     }
     emptyWarnings.sort();
+    localEmpty.sort();
     checkNetwork();
     return SyncPreviewResult(
       items: List.unmodifiable(items),
       unsupported: List.unmodifiable(unsupported.toList()..sort()),
       emptyDirectoriesNotSynced: List.unmodifiable(emptyWarnings),
+      localEmptyDirectories: List.unmodifiable(localEmpty),
     );
   }
 

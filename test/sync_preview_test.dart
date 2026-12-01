@@ -273,6 +273,7 @@ void main() {
     );
     expect(result.items.single.action, SyncAction.conflict);
     expect(result.items.single.path, 'empty');
+    expect(result.localEmptyDirectories, isEmpty);
   });
   test('reports an empty directory that cannot yet be synchronized', () async {
     final preview = SyncPreview(
@@ -290,6 +291,7 @@ void main() {
     );
     expect(result.items, isEmpty);
     expect(result.emptyDirectoriesNotSynced, ['Solo sul telefono: empty']);
+    expect(result.localEmptyDirectories, ['empty']);
   });
   test('network denied during local scan prevents remote listing', () async {
     var allowed = true;

@@ -19,6 +19,10 @@ String uploadErrorMessage(Object error) {
   if (local != null) return local;
   if (error is StateError) {
     final message = error.message;
+    if (message ==
+        'La cartella non è più vuota o non è disponibile: ricalcola l’anteprima') {
+      return 'La cartella non è più vuota o non è disponibile. Ricalcola l’anteprima.';
+    }
     if (message == 'Rete non consentita' ||
         message == 'Rete non consentita o app non attiva') {
       return 'Rete non consentita o app non attiva.';
@@ -35,4 +39,15 @@ String uploadErrorMessage(Object error) {
     }
   }
   return 'Non è stato possibile completare o verificare il caricamento. Il file potrebbe essere già presente su Drive; ricalcola l’anteprima per verificare e riprendere.';
+}
+
+String directoryErrorMessage(Object error) {
+  final local = localErrorMessage(error);
+  if (local != null) return local;
+  if (error is StateError &&
+      error.message ==
+          'La cartella non è più vuota o non è disponibile: ricalcola l’anteprima') {
+    return 'La cartella non è più vuota o non è disponibile. Ricalcola l’anteprima.';
+  }
+  return 'Controlla la rete e la cartella di destinazione, quindi ricalcola l’anteprima. Una cartella potrebbe essere già stata creata su Drive.';
 }
