@@ -15,10 +15,11 @@ class SqliteSyncHistory implements HistoryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 2,
+      version: 3,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
-      onUpgrade: (db, oldVersion, _) => upgradeSchema(db, oldVersion),
+      onUpgrade: (db, oldVersion, newVersion) =>
+          upgradeSchema(db, oldVersion, newVersion),
     );
     return SqliteSyncHistory(database);
   }
@@ -26,13 +27,18 @@ class SqliteSyncHistory implements HistoryStore {
   static Future<void> createSchema(DatabaseExecutor database) async {
     await createHistorySchema(database);
     await createRunLeaseSchema(database);
+    await createDownloadJournalSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
-    int oldVersion,
-  ) async {
-    if (oldVersion < 2) await createRunLeaseSchema(database);
+    int oldVersion, [
+    int newVersion = 3,
+  ]) async {
+    if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
+    if (oldVersion < 3 && newVersion >= 3) {
+      await createDownloadJournalSchema(database);
+    }
   }
 
   static Future<void> createHistorySchema(DatabaseExecutor database) =>
@@ -58,6 +64,22 @@ class SqliteSyncHistory implements HistoryStore {
       pair_id TEXT NOT NULL,
       owner_token TEXT NOT NULL,
       started_at INTEGER NOT NULL
+    )
+  ''');
+
+  static Future<void> createDownloadJournalSchema(DatabaseExecutor database) =>
+      database.execute('''
+    CREATE TABLE download_publications (
+      pair_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      operation_id TEXT NOT NULL UNIQUE,
+      stage_key TEXT NOT NULL,
+      root_id TEXT NOT NULL,
+      phase TEXT NOT NULL CHECK (phase IN ('prepared', 'creating', 'created', 'publishing', 'published')),
+      document_id TEXT,
+      PRIMARY KEY (pair_id, path),
+      CHECK ((phase IN ('prepared', 'creating') AND document_id IS NULL)
+          OR (phase IN ('created', 'publishing', 'published') AND document_id IS NOT NULL))
     )
   ''');
 

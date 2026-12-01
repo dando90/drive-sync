@@ -96,8 +96,8 @@ void main() {
       oldPath,
       options: OpenDatabaseOptions(
         version: 2,
-        onUpgrade: (db, oldVersion, _) =>
-            SqliteSyncHistory.upgradeSchema(db, oldVersion),
+        onUpgrade: (db, oldVersion, newVersion) =>
+            SqliteSyncHistory.upgradeSchema(db, oldVersion, newVersion),
         singleInstance: false,
       ),
     );
