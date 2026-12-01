@@ -118,4 +118,46 @@ void main() {
     await expectLater(run(), throwsStateError);
     expect(history.values, isEmpty);
   });
+  test('nested files require verification of the full remote path', () async {
+    await expectLater(
+      coordinator.run(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: 'account',
+        parentId: 'parent',
+        fileId: 'file-id',
+        relativePath: 'folder/file.txt',
+        expectedRemote: version,
+        expectedSize: 3,
+        stage: stage,
+        networkPermitted: () => true,
+        inspectLocal: () async => local,
+      ),
+      throwsStateError,
+    );
+    expect(stage.bytes, isEmpty);
+    expect(history.values, isEmpty);
+  });
+  test('does not publish when a remote parent path changes', () async {
+    await expectLater(
+      coordinator.run(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: 'account',
+        parentId: 'parent',
+        fileId: 'file-id',
+        relativePath: 'folder/file.txt',
+        expectedRemote: version,
+        expectedSize: 3,
+        stage: stage,
+        networkPermitted: () => true,
+        inspectLocal: () async => local,
+        verifyParent: () async => false,
+      ),
+      throwsStateError,
+    );
+    expect(stage.bytes, isEmpty);
+    expect(local, isNull);
+    expect(history.values, isEmpty);
+  });
 }

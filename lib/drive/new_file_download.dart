@@ -47,6 +47,9 @@ class NewFileDownload {
         parts.any((part) => part.isEmpty || part == '.' || part == '..')) {
       throw const FormatException('Percorso locale non valido');
     }
+    if (parts.length > 1 && verifyParent == null) {
+      throw StateError('Verifica del percorso Drive necessaria');
+    }
     if (!networkPermitted()) throw StateError('Rete non consentita');
     final lease = await guard.tryAcquire(pairId);
     if (lease == null) {
