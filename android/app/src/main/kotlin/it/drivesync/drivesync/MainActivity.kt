@@ -64,7 +64,22 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "scanTree" || call.method == "scanRootFile" || call.method == "scanRelativeFile" || call.method == "inspectRelativeFile") {
+                if (call.method == "inspectDownloadTarget") {
+                    val rawUri = call.argument<String>("treeUri")
+                    val relativePath = call.argument<String>("path")
+                    if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {
+                        result.error("invalid_tree", "Cartella non valida", null)
+                    } else scannerExecutor.execute {
+                        try {
+                            val target = SafTargetResolver(contentResolver).inspect(Uri.parse(rawUri), relativePath)
+                            runOnUiThread { result.success(target) }
+                        } catch (e: SecurityException) {
+                            runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("target_unavailable", "Destinazione non disponibile", null) }
+                        }
+                    }
+                } else if (call.method == "scanTree" || call.method == "scanRootFile" || call.method == "scanRelativeFile" || call.method == "inspectRelativeFile") {
                     val rawUri = call.argument<String>("treeUri")
                     val name = call.argument<String>("name")
                     if (rawUri.isNullOrEmpty() || (call.method != "scanTree" && name.isNullOrEmpty()) || (call.method == "scanRootFile" && name?.contains('/') == true)) {
