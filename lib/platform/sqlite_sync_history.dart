@@ -15,7 +15,7 @@ class SqliteSyncHistory implements HistoryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 3,
+      version: 4,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -28,16 +28,20 @@ class SqliteSyncHistory implements HistoryStore {
     await createHistorySchema(database);
     await createRunLeaseSchema(database);
     await createDownloadJournalSchema(database);
+    await createDownloadSourceSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 3,
+    int newVersion = 4,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
       await createDownloadJournalSchema(database);
+    }
+    if (oldVersion < 4 && newVersion >= 4) {
+      await createDownloadSourceSchema(database);
     }
   }
 
@@ -80,6 +84,20 @@ class SqliteSyncHistory implements HistoryStore {
       PRIMARY KEY (pair_id, path),
       CHECK ((phase IN ('prepared', 'creating') AND document_id IS NULL)
           OR (phase IN ('created', 'publishing', 'published') AND document_id IS NOT NULL))
+    )
+  ''');
+
+  static Future<void> createDownloadSourceSchema(DatabaseExecutor database) =>
+      database.execute('''
+    CREATE TABLE download_publication_sources (
+      operation_id TEXT PRIMARY KEY NOT NULL,
+      account_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      source_root TEXT NOT NULL,
+      source_parent TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      size INTEGER NOT NULL CHECK (size >= 0),
+      modified INTEGER NOT NULL
     )
   ''');
 

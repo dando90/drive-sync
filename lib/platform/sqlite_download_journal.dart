@@ -1,6 +1,27 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../sync/sync_planner.dart';
+import 'private_download_stage.dart';
+
+/// Non-secret source metadata required to re-identify a transfer after restart.
+class DownloadPublicationSource {
+  const DownloadPublicationSource({
+    required this.accountId,
+    required this.sourceId,
+    required this.sourceRoot,
+    required this.sourceParent,
+    required this.fingerprint,
+    required this.size,
+    required this.modifiedAt,
+  });
+  final String accountId;
+  final String sourceId;
+  final String sourceRoot;
+  final String sourceParent;
+  final String fingerprint;
+  final int size;
+  final DateTime modifiedAt;
+}
 
 /// Durable publication intent; no tokens or upload session URLs belong here.
 /// This journal is preliminary and is not connected to the application.
@@ -35,7 +56,14 @@ class SqliteDownloadJournal {
     if (publication.phase != 'prepared' || publication.documentId != null) {
       throw const FormatException('Stato iniziale download non valido');
     }
-    await database.insert('download_publications', {
+    await _insert(database, publication);
+  }
+
+  Future<void> _insert(
+    DatabaseExecutor executor,
+    DownloadPublication publication,
+  ) async {
+    await executor.insert('download_publications', {
       'pair_id': publication.pairId,
       'path': publication.path,
       'operation_id': publication.operationId,
@@ -43,6 +71,86 @@ class SqliteDownloadJournal {
       'root_id': publication.rootId,
       'phase': publication.phase,
     });
+  }
+
+  /// New transfers must persist their source and publication in one commit.
+  Future<void> prepareRecoverable(
+    DownloadPublication publication,
+    DownloadPublicationSource source,
+  ) async {
+    _validate(publication);
+    if (publication.phase != 'prepared' || publication.documentId != null) {
+      throw const FormatException('Stato iniziale download non valido');
+    }
+    _validateSource(publication, source);
+    await database.transaction((txn) async {
+      await _insert(txn, publication);
+      await txn.insert('download_publication_sources', {
+        'operation_id': publication.operationId,
+        'account_id': source.accountId,
+        'source_id': source.sourceId,
+        'source_root': source.sourceRoot,
+        'source_parent': source.sourceParent,
+        'fingerprint': source.fingerprint,
+        'size': source.size,
+        'modified': source.modifiedAt.toUtc().microsecondsSinceEpoch,
+      });
+    });
+  }
+
+  /// A legacy row has no source record and cannot be automatically recovered.
+  Future<DownloadPublicationSource?> loadSource(
+    DownloadPublication publication,
+  ) async {
+    _validate(publication);
+    return _loadSource(database, publication);
+  }
+
+  Future<DownloadPublicationSource?> _loadSource(
+    DatabaseExecutor executor,
+    DownloadPublication publication,
+  ) async {
+    final rows = await executor.query(
+      'download_publication_sources',
+      where: 'operation_id = ?',
+      whereArgs: [publication.operationId],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final source = DownloadPublicationSource(
+      accountId: row['account_id'] as String,
+      sourceId: row['source_id'] as String,
+      sourceRoot: row['source_root'] as String,
+      sourceParent: row['source_parent'] as String,
+      fingerprint: row['fingerprint'] as String,
+      size: row['size'] as int,
+      modifiedAt: DateTime.fromMicrosecondsSinceEpoch(
+        row['modified'] as int,
+        isUtc: true,
+      ),
+    );
+    _validateSource(publication, source);
+    return source;
+  }
+
+  void _validateSource(
+    DownloadPublication publication,
+    DownloadPublicationSource source,
+  ) {
+    if (source.sourceRoot.isEmpty ||
+        source.sourceParent.isEmpty ||
+        DownloadStageIdentity(
+              pairId: publication.pairId,
+              accountId: source.accountId,
+              remoteId: source.sourceId,
+              fingerprint: source.fingerprint,
+              size: source.size,
+              destinationRoot: publication.rootId,
+              destinationPath: publication.path,
+            ).key !=
+            publication.stageKey) {
+      throw const FormatException('Identità download non valida');
+    }
   }
 
   Future<DownloadPublication?> load(String pairId, String path) async {
@@ -135,6 +243,12 @@ class SqliteDownloadJournal {
       throw StateError('Download non verificato');
     }
     await database.transaction((txn) async {
+      final source = await _loadSource(txn, current);
+      if (source == null ||
+          source.fingerprint != remote.fingerprint ||
+          !source.modifiedAt.isAtSameMomentAs(remote.modifiedAt)) {
+        throw StateError('Identità della sorgente non verificata');
+      }
       final removed = await txn.delete(
         'download_publications',
         where:
@@ -151,6 +265,11 @@ class SqliteDownloadJournal {
         ],
       );
       if (removed != 1) throw StateError('Operazione download cambiata');
+      await txn.delete(
+        'download_publication_sources',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      );
       await txn.insert('sync_history', {
         'pair_id': current.pairId,
         'path': current.path,

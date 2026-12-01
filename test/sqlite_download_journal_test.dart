@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
+import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -12,11 +13,28 @@ void main() {
   late Directory dir;
   late String dbPath;
   late Database db;
+  DownloadPublicationSource source() => DownloadPublicationSource(
+    accountId: 'account',
+    sourceId: 'remote',
+    sourceRoot: 'drive-root',
+    sourceParent: 'drive-parent',
+    fingerprint: 'b' * 64,
+    size: 3,
+    modifiedAt: DateTime.utc(2025),
+  );
   DownloadPublication prepared() => DownloadPublication(
     pairId: 'pair',
     path: 'folder/file.txt',
     operationId: 'a' * 32,
-    stageKey: 'b' * 64,
+    stageKey: DownloadStageIdentity(
+      pairId: 'pair',
+      accountId: 'account',
+      remoteId: 'remote',
+      fingerprint: 'b' * 64,
+      size: 3,
+      destinationRoot: 'root',
+      destinationPath: 'folder/file.txt',
+    ).key,
     rootId: 'root',
     phase: 'prepared',
   );
@@ -164,7 +182,7 @@ void main() {
 
   test('history and publication intent are committed atomically', () async {
     final journal = SqliteDownloadJournal(db);
-    await journal.prepare(prepared());
+    await journal.prepareRecoverable(prepared(), source());
     await journal.advance(current: prepared(), nextPhase: 'creating');
     var current = (await journal.load('pair', 'folder/file.txt'))!;
     await journal.advance(
@@ -182,7 +200,7 @@ void main() {
     );
     current = (await journal.load('pair', 'folder/file.txt'))!;
     final version = FileVersion(
-      fingerprint: 'hash',
+      fingerprint: 'b' * 64,
       modifiedAt: DateTime.utc(2025),
     );
     await SqliteSyncHistory(
@@ -204,9 +222,142 @@ void main() {
       (await SqliteSyncHistory(
         db,
       ).load('pair'))['folder/file.txt']!.cloud!.fingerprint,
-      'hash',
+      'b' * 64,
     );
   });
+
+  test('source identity and publication survive restart together', () async {
+    var journal = SqliteDownloadJournal(db);
+    await journal.prepareRecoverable(prepared(), source());
+    await db.close();
+    db = await databaseFactoryFfi.openDatabase(
+      dbPath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    journal = SqliteDownloadJournal(db);
+    final pending = (await journal.listPending('pair')).single;
+    final restored = (await journal.loadSource(pending))!;
+    expect(restored.sourceId, 'remote');
+    expect(restored.accountId, 'account');
+    expect(restored.sourceRoot, 'drive-root');
+    expect(restored.modifiedAt, DateTime.utc(2025));
+  });
+
+  test(
+    'legacy publication without source identity cannot be completed',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepare(prepared());
+      await journal.advance(current: prepared(), nextPhase: 'creating');
+      var pending = (await journal.load('pair', 'folder/file.txt'))!;
+      await journal.advance(
+        current: pending,
+        nextPhase: 'created',
+        documentId: 'temp',
+      );
+      pending = (await journal.load('pair', 'folder/file.txt'))!;
+      await journal.advance(current: pending, nextPhase: 'publishing');
+      pending = (await journal.load('pair', 'folder/file.txt'))!;
+      await journal.advance(
+        current: pending,
+        nextPhase: 'published',
+        documentId: 'final',
+      );
+      pending = (await journal.load('pair', 'folder/file.txt'))!;
+      final version = FileVersion(
+        fingerprint: 'b' * 64,
+        modifiedAt: DateTime.utc(2025),
+      );
+      await expectLater(
+        journal.complete(current: pending, local: version, remote: version),
+        throwsStateError,
+      );
+      expect(
+        (await journal.load('pair', 'folder/file.txt'))!.phase,
+        'published',
+      );
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+    },
+  );
+
+  test('source mismatch cannot create a recovery record', () async {
+    final journal = SqliteDownloadJournal(db);
+    final wrong = DownloadPublicationSource(
+      accountId: 'other',
+      sourceId: 'remote',
+      sourceRoot: 'drive-root',
+      sourceParent: 'drive-parent',
+      fingerprint: 'b' * 64,
+      size: 3,
+      modifiedAt: DateTime.utc(2025),
+    );
+    await expectLater(
+      journal.prepareRecoverable(prepared(), wrong),
+      throwsFormatException,
+    );
+    expect(await journal.load('pair', 'folder/file.txt'), isNull);
+  });
+
+  test('failed source insert rolls back publication intent', () async {
+    await db.execute(
+      '''CREATE TRIGGER reject_download_source BEFORE INSERT ON download_publication_sources
+      BEGIN SELECT RAISE(ABORT, 'simulated failure'); END''',
+    );
+    final journal = SqliteDownloadJournal(db);
+    await expectLater(
+      journal.prepareRecoverable(prepared(), source()),
+      throwsA(isA<DatabaseException>()),
+    );
+    expect(await journal.load('pair', 'folder/file.txt'), isNull);
+  });
+
+  test(
+    'version three upgrade preserves history and legacy pending intent',
+    () async {
+      final oldPath = path.join(dir.path, 'v3.sqlite');
+      var old = await databaseFactoryFfi.openDatabase(
+        oldPath,
+        options: OpenDatabaseOptions(
+          version: 3,
+          singleInstance: false,
+          onCreate: (db, _) async {
+            await SqliteSyncHistory.createHistorySchema(db);
+            await SqliteSyncHistory.createRunLeaseSchema(db);
+            await SqliteSyncHistory.createDownloadJournalSchema(db);
+          },
+        ),
+      );
+      await SqliteSyncHistory(old).save('pair', {
+        'existing': PreviousVersions(
+          local: FileVersion(
+            fingerprint: 'old',
+            modifiedAt: DateTime.utc(2025),
+          ),
+        ),
+      });
+      await SqliteDownloadJournal(old).prepare(prepared());
+      await old.close();
+      old = await databaseFactoryFfi.openDatabase(
+        oldPath,
+        options: OpenDatabaseOptions(
+          version: 4,
+          singleInstance: false,
+          onUpgrade: (db, from, to) =>
+              SqliteSyncHistory.upgradeSchema(db, from, to),
+        ),
+      );
+      final journal = SqliteDownloadJournal(old);
+      final pending = (await journal.load('pair', 'folder/file.txt'))!;
+      expect(await journal.loadSource(pending), isNull);
+      expect(
+        (await SqliteSyncHistory(
+          old,
+        ).load('pair'))['existing']!.local!.fingerprint,
+        'old',
+      );
+      await old.close();
+    },
+  );
 
   test('version two upgrade preserves history and adds journal', () async {
     final oldPath = path.join(dir.path, 'old.sqlite');
