@@ -14,6 +14,11 @@ abstract interface class UploadSessionStore {
   Future<void> remove(String key);
 }
 
+/// No session URL is included: callers must reconcile the reserved file ID.
+class ExpiredUploadSession extends StateError {
+  ExpiredUploadSession() : super('Sessione Drive scaduta');
+}
+
 /// Drive upload protocol. This is not wired to the application yet.
 class ResumableDriveUpload {
   ResumableDriveUpload({
@@ -34,6 +39,7 @@ class ResumableDriveUpload {
     String? existingFileId,
     String? newFileId,
     bool Function()? networkPermitted,
+    void Function(int sent, int total)? onProgress,
   }) async {
     if (existingFileId == null && newFileId == null) {
       throw ArgumentError('Serve un ID Drive prenotato per i nuovi file');
@@ -100,9 +106,7 @@ class ResumableDriveUpload {
           headers: {...await headers(), 'Content-Length': '0'},
         );
         if (response.statusCode == 404 || response.statusCode == 410) {
-          throw StateError(
-            'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
-          );
+          throw ExpiredUploadSession();
         }
         if (response.statusCode != 200 && response.statusCode != 201) {
           throw StateError(
@@ -116,6 +120,7 @@ class ResumableDriveUpload {
           );
         }
         await sessions.remove(key);
+        onProgress?.call(0, 0);
         return id;
       }
       var offset = 0;
@@ -131,9 +136,7 @@ class ResumableDriveUpload {
         if (status.statusCode == 404 || status.statusCode == 410) {
           // The server may have committed the file before the response was lost.
           // Do not create another file until the caller reconciles the result.
-          throw StateError(
-            'Sessione Drive scaduta: verificare il file remoto prima di riprovare',
-          );
+          throw ExpiredUploadSession();
         }
         if (status.statusCode == 200 || status.statusCode == 201) {
           final id = _fileId(status.body);
@@ -144,6 +147,7 @@ class ResumableDriveUpload {
             );
           }
           await sessions.remove(key);
+          onProgress?.call(source.length, source.length);
           return id;
         }
         if (status.statusCode != 308) {
@@ -151,6 +155,7 @@ class ResumableDriveUpload {
         }
         offset = _nextOffset(status.headers['range'], source.length);
       }
+      onProgress?.call(offset, source.length);
       while (offset < source.length) {
         final count = (source.length - offset).clamp(0, chunkSize);
         final bytes = await source.read(offset, count);
@@ -180,7 +185,11 @@ class ResumableDriveUpload {
             );
           }
           await sessions.remove(key);
+          onProgress?.call(source.length, source.length);
           return id;
+        }
+        if (part.statusCode == 404 || part.statusCode == 410) {
+          throw ExpiredUploadSession();
         }
         if (part.statusCode != 308) {
           throw StateError(
@@ -192,6 +201,7 @@ class ResumableDriveUpload {
           throw StateError('Risposta di avanzamento Drive non valida');
         }
         offset = next;
+        onProgress?.call(offset, source.length);
       }
       throw StateError('Drive non ha confermato il completamento');
     }

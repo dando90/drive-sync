@@ -56,6 +56,7 @@ class NewFileUpload {
     required UploadSource source,
     required Future<FileVersion?> Function() verifyLocal,
     Future<bool> Function()? verifyParent,
+    void Function(int sent, int total)? onProgress,
     required bool Function() networkPermitted,
   }) async {
     if (pairId.isEmpty ||
@@ -116,16 +117,48 @@ class NewFileUpload {
       if (before.any((entry) => entry.id != fileId) || before.length > 1) {
         throw StateError('Esiste già un elemento Drive con questo nome');
       }
-      final recovered = before.isNotEmpty;
+      var recovered = before.isNotEmpty;
       if (!recovered) {
-        await uploader.upload(
-          key: identity,
-          name: name,
-          parentId: canonicalParent,
-          newFileId: fileId,
-          source: source,
-          networkPermitted: networkPermitted,
-        );
+        Future<void> transfer() async {
+          await uploader.upload(
+            key: identity,
+            name: name,
+            parentId: canonicalParent,
+            newFileId: fileId,
+            source: source,
+            networkPermitted: networkPermitted,
+            onProgress: onProgress,
+          );
+        }
+
+        try {
+          await transfer();
+        } on ExpiredUploadSession {
+          if (!networkPermitted()) throw StateError('Rete non consentita');
+          final now = await lookup.findByName(canonicalParent, name);
+          if (now.length > 1 || now.any((entry) => entry.id != fileId)) {
+            throw StateError('Esiste già un elemento Drive con questo nome');
+          }
+          if (now.isNotEmpty) {
+            recovered = true;
+          } else {
+            final currentLocal = await verifyLocal();
+            if (currentLocal == null ||
+                currentLocal.fingerprint != expectedLocal.fingerprint) {
+              throw StateError(
+                'Il file locale è cambiato prima del trasferimento',
+              );
+            }
+            if (verifyParent != null && !await verifyParent()) {
+              throw StateError('Percorso della cartella Drive cambiato');
+            }
+            if (!networkPermitted()) throw StateError('Rete non consentita');
+            // Reuse the same reserved ID. Drive rejects an already-used ID;
+            // never allocate a replacement after an ambiguous response.
+            await uploader.sessions.remove(identity);
+            await transfer();
+          }
+        }
       }
       final after = await lookup.findByName(canonicalParent, name);
       if (after.length != 1 || after.single.id != fileId) {

@@ -64,6 +64,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   bool _uploading = false;
   bool _interruptedByBackground = false;
   String? _uploadProgress;
+  double? _fileProgress;
 
   bool get _allowed => networkAllowed(
     effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
@@ -106,6 +107,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _busy = true;
       _error = null;
       _uploadProgress = null;
+      _fileProgress = null;
       _uploading = true;
       _interruptedByBackground = false;
     });
@@ -118,10 +120,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         upload: _uploadOne,
         onProgress: (completed, total, path) {
           if (mounted) {
-            setState(
-              () => _uploadProgress =
-                  'Caricamento ${completed + 1} di $total: $path',
-            );
+            setState(() {
+              _uploadProgress = 'Caricamento ${completed + 1} di $total: $path';
+              _fileProgress = null;
+            });
           }
         },
       );
@@ -158,6 +160,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         setState(() {
           _busy = false;
           _uploadProgress = null;
+          _fileProgress = null;
         });
       }
     }
@@ -249,6 +252,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         expectedLocal: expected,
         source: source,
         networkPermitted: permitted,
+        onProgress: (sent, total) {
+          if (mounted && total > 0) {
+            setState(() => _fileProgress = sent / total);
+          }
+        },
         verifyLocal: () async {
           return item.path.contains('/')
               ? _services.local.inspectRelativeFile(
@@ -434,6 +442,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           ),
           if (_busy) const LinearProgressIndicator(),
           if (_uploadProgress != null) Text(_uploadProgress!),
+          if (_fileProgress != null)
+            Text('File corrente: ${(_fileProgress! * 100).round()}%'),
           if (_error != null)
             Text(
               _error!,

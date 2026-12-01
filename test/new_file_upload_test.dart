@@ -92,6 +92,10 @@ class Remote {
   bool collision = false;
   bool collideAfterUpload = false;
   bool dropUploadResponse = false;
+  bool expireSession = false;
+  bool rejectCreate = false;
+  bool expireChunk = false;
+  void Function()? onExpire;
   int createRequests = 0;
   int size = 3;
   String checksum = digest;
@@ -122,6 +126,7 @@ class Remote {
     }
     if (path == '/upload/drive/v3/files' && request.method == 'POST') {
       createRequests++;
+      if (rejectCreate) return http.Response('', 409);
       return http.Response(
         '',
         200,
@@ -130,7 +135,16 @@ class Remote {
     }
     if (path == '/upload/session' && request.method == 'PUT') {
       if (request.headers['content-range']?.startsWith('bytes */') ?? false) {
+        if (expireSession) {
+          expireSession = false;
+          onExpire?.call();
+          return http.Response('', 404);
+        }
         return http.Response('', 308);
+      }
+      if (expireChunk) {
+        expireChunk = false;
+        return http.Response('', 410);
       }
       uploaded = true;
       if (dropUploadResponse) {
@@ -198,6 +212,29 @@ void main() {
     networkPermitted: () => true,
   );
 
+  test(
+    'keeps the reserved ID when Drive rejects an expired-session retry',
+    () async {
+      final identity = newUploadIdentity(
+        'pair',
+        'account',
+        'parent',
+        'file.txt',
+        digest,
+      );
+      await upload.ids.reserve(identity, networkPermitted: () => true);
+      await upload.uploader.sessions.save(
+        identity,
+        Uri.parse('https://www.googleapis.com/upload/session'),
+      );
+      remote.expireSession = true;
+      remote.rejectCreate = true;
+      await expectLater(run(), throwsStateError);
+      expect(remote.createRequests, 1);
+      expect(await upload.ids.findReserved(identity), 'file-id');
+      expect(history.values, isEmpty);
+    },
+  );
   test('uploads a new file and records only verified versions', () async {
     final result = await run();
     expect(result.fileId, 'file-id');
@@ -206,6 +243,82 @@ void main() {
     expect(vault.values, isEmpty);
     expect(guard.held, isFalse);
   });
+  test(
+    'restarts using the same ID when the session expires during a chunk',
+    () async {
+      remote.expireChunk = true;
+      await run();
+      expect(remote.createRequests, 2);
+      expect(remote.uploaded, isTrue);
+      expect(history.values['file.txt']!.cloud!.fingerprint, digest);
+    },
+  );
+  test('restarts an expired session using the same reserved ID', () async {
+    final identity = newUploadIdentity(
+      'pair',
+      'account',
+      'parent',
+      'file.txt',
+      digest,
+    );
+    await upload.ids.reserve(identity, networkPermitted: () => true);
+    await upload.uploader.sessions.save(
+      identity,
+      Uri.parse('https://www.googleapis.com/upload/session'),
+    );
+    remote.expireSession = true;
+    await run();
+    expect(remote.createRequests, 1);
+    expect(remote.uploaded, isTrue);
+    expect(history.values['file.txt']!.cloud!.fingerprint, digest);
+    expect(vault.values, isEmpty);
+  });
+  test(
+    'reconciles an expired session when its file appears after the first lookup',
+    () async {
+      final identity = newUploadIdentity(
+        'pair',
+        'account',
+        'parent',
+        'file.txt',
+        digest,
+      );
+      await upload.ids.reserve(identity, networkPermitted: () => true);
+      await upload.uploader.sessions.save(
+        identity,
+        Uri.parse('https://www.googleapis.com/upload/session'),
+      );
+      remote.expireSession = true;
+      remote.onExpire = () => remote.uploaded = true;
+      final result = await run();
+      expect(result.recovered, isTrue);
+      expect(remote.createRequests, 0);
+      expect(history.values.containsKey('file.txt'), isTrue);
+    },
+  );
+  test(
+    'does not restart an expired session when a collision appears',
+    () async {
+      final identity = newUploadIdentity(
+        'pair',
+        'account',
+        'parent',
+        'file.txt',
+        digest,
+      );
+      await upload.ids.reserve(identity, networkPermitted: () => true);
+      await upload.uploader.sessions.save(
+        identity,
+        Uri.parse('https://www.googleapis.com/upload/session'),
+      );
+      remote.expireSession = true;
+      remote.onExpire = () => remote.collision = true;
+      await expectLater(run(), throwsStateError);
+      expect(remote.createRequests, 0);
+      expect(history.values, isEmpty);
+      expect(await upload.uploader.sessions.load(identity), isNotNull);
+    },
+  );
   test('uploads and verifies a new empty file', () async {
     const emptyDigest =
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -348,4 +461,37 @@ void main() {
     expect(remote.createRequests, 0);
     expect(history.values, isEmpty);
   });
+  test(
+    'retains the expired session if the local file changes before retry',
+    () async {
+      final identity = newUploadIdentity(
+        'pair',
+        'account',
+        'parent',
+        'file.txt',
+        digest,
+      );
+      await upload.ids.reserve(identity, networkPermitted: () => true);
+      await upload.uploader.sessions.save(
+        identity,
+        Uri.parse('https://www.googleapis.com/upload/session'),
+      );
+      remote.expireSession = true;
+      var checks = 0;
+      await expectLater(
+        run(
+          verify: () async => ++checks == 1
+              ? version
+              : FileVersion(
+                  fingerprint: 'f' * 64,
+                  modifiedAt: DateTime.utc(2026),
+                ),
+        ),
+        throwsStateError,
+      );
+      expect(remote.createRequests, 0);
+      expect(await upload.uploader.sessions.load(identity), isNotNull);
+      expect(history.values, isEmpty);
+    },
+  );
 }

@@ -34,6 +34,7 @@ void main() {
   test('uploads a screenshot-sized file across two chunks', () async {
     final sessions = Sessions();
     final ranges = <String>[];
+    final progress = <int>[];
     final client = MockClient((request) async {
       if (request.method == 'POST') {
         expect(request.body, contains('Screenshot_20261128-232026.png'));
@@ -61,8 +62,13 @@ void main() {
       parentId: 'root',
       newFileId: 'file-id',
       source: Source(Uint8List(278459)),
+      onProgress: (sent, total) {
+        expect(total, 278459);
+        progress.add(sent);
+      },
     );
     expect(ranges, ['bytes 0-262143/278459', 'bytes 262144-278458/278459']);
+    expect(progress, [0, 262144, 278459]);
     expect(sessions.session, isNull);
   });
   test(
