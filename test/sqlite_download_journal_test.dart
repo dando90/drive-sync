@@ -131,6 +131,37 @@ void main() {
     }
   });
 
+  test(
+    'pending operations remain discoverable by pair after reopening',
+    () async {
+      var journal = SqliteDownloadJournal(db);
+      await journal.prepare(prepared());
+      await journal.prepare(
+        DownloadPublication(
+          pairId: 'other',
+          path: 'file.txt',
+          operationId: 'c' * 32,
+          stageKey: 'd' * 64,
+          rootId: 'root',
+          phase: 'prepared',
+        ),
+      );
+      await db.close();
+      db = await databaseFactoryFfi.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      journal = SqliteDownloadJournal(db);
+      expect(
+        (await journal.listPending('pair')).single.path,
+        'folder/file.txt',
+      );
+      expect((await journal.listPending('other')).single.path, 'file.txt');
+      expect(await journal.listPending('missing'), isEmpty);
+      await expectLater(journal.listPending(''), throwsFormatException);
+    },
+  );
+
   test('history and publication intent are committed atomically', () async {
     final journal = SqliteDownloadJournal(db);
     await journal.prepare(prepared());

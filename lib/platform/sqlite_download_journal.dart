@@ -52,7 +52,23 @@ class SqliteDownloadJournal {
       whereArgs: [pairId, path],
     );
     if (rows.isEmpty) return null;
-    final row = rows.single;
+    return _decode(rows.single);
+  }
+
+  /// Pending operations must remain discoverable even if a source file is
+  /// removed from the next preview. Never hide invalid rows or partial reads.
+  Future<List<DownloadPublication>> listPending(String pairId) async {
+    if (pairId.isEmpty) throw const FormatException('ID coppia vuoto');
+    final rows = await database.query(
+      'download_publications',
+      where: 'pair_id = ?',
+      whereArgs: [pairId],
+      orderBy: 'path',
+    );
+    return List.unmodifiable(rows.map(_decode));
+  }
+
+  DownloadPublication _decode(Map<String, Object?> row) {
     final publication = DownloadPublication(
       pairId: row['pair_id'] as String,
       path: row['path'] as String,
