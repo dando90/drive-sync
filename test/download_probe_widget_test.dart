@@ -15,18 +15,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 class TestFolders extends Fake implements LocalFolders {
   bool available = true;
+  bool empty = false;
   String? checkedPath;
   @override
   Future<LocalSnapshot> scan(String treeUri) async => LocalSnapshot(
-    files: [
-      StoredFile(
-        path: 'demo.txt',
-        version: FileVersion(
-          fingerprint: 'a' * 64,
-          modifiedAt: DateTime.utc(2025),
-        ),
-      ),
-    ],
+    files: empty
+        ? []
+        : [
+            StoredFile(
+              path: 'demo.txt',
+              version: FileVersion(
+                fingerprint: 'a' * 64,
+                modifiedAt: DateTime.utc(2025),
+              ),
+            ),
+          ],
   );
   @override
   Future<bool> probeNonDestructiveAppendAccess(
@@ -107,6 +110,16 @@ void main() {
         find.textContaining('Accesso in aggiunta non disponibile'),
         findsOneWidget,
       );
+      folders.empty = true;
+      folders.checkedPath = null;
+      await tester.tap(find.text('Verifica compatibilità download'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.textContaining('Nessun file trovato nella cartella sul telefono'),
+        findsOneWidget,
+      );
+      expect(folders.checkedPath, isNull);
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
     },

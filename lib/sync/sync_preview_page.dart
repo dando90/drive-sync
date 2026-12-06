@@ -657,7 +657,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (snapshot.files.isEmpty) {
         setState(
           () => _probeMessage =
-              'Aggiungi un piccolo file di prova alla cartella e ripeti la verifica.',
+              'Nessun file trovato nella cartella sul telefono associata alla coppia. Copia lì un piccolo file di prova e ripeti la verifica: un file presente solo su Drive non è ancora sul telefono.',
         );
         return;
       }
@@ -737,7 +737,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           if (kDebugMode &&
               defaultTargetPlatform == TargetPlatform.android) ...[
             const Text(
-              'Diagnostica download: scegli un file di prova nella cartella locale. La verifica non scrive contenuti.',
+              'Diagnostica download: scegli un file di prova già presente nella cartella sul telefono associata alla coppia. I file presenti solo su Drive non sono disponibili per questa verifica. La verifica non scrive contenuti.',
             ),
             TextButton(
               onPressed: !_busy ? _probeLocalAppend : null,
