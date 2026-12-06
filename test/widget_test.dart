@@ -1,5 +1,6 @@
 import 'package:drivesync/main.dart';
 import 'package:drivesync/config/settings_repository.dart';
+import 'package:drivesync/config/manual_run_repository.dart';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +33,18 @@ void main() {
         ],
       ),
     );
+    final runs = ManualRunRepository();
+    await runs.save(
+      'old-id',
+      ManualRunSummary(
+        kind: ManualRunKind.uploadFiles,
+        state: ManualRunState.completed,
+        startedAt: DateTime.utc(2025),
+        finishedAt: DateTime.utc(2025),
+        total: 1,
+        completed: 1,
+      ),
+    );
     await tester.pumpWidget(const DriveSyncApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bidirezionale'));
@@ -46,7 +59,66 @@ void main() {
     final settings = await repository.load();
     expect(settings.pairs.single.direction, SyncDirection.localToCloud);
     expect(settings.pairs.single.id, isNot('old-id'));
+    expect(await runs.load('old-id'), isNull);
   });
+  testWidgets(
+    'shows and refreshes the last manual operation, then removes it with the pair',
+    (tester) async {
+      await SettingsRepository().save(
+        const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'content://tree/local',
+              driveFolderId: 'drive',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+      );
+      final runs = ManualRunRepository();
+      await runs.save(
+        'pair',
+        ManualRunSummary(
+          kind: ManualRunKind.uploadFiles,
+          state: ManualRunState.interrupted,
+          startedAt: DateTime.utc(2025),
+          finishedAt: DateTime.utc(2025),
+          total: 3,
+          completed: 1,
+          issue: ManualRunIssue.other,
+        ),
+      );
+      await tester.pumpWidget(const DriveSyncApp());
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Ultimo caricamento file: interrotto (1/3 file)'),
+        findsOneWidget,
+      );
+      await runs.save(
+        'pair',
+        ManualRunSummary(
+          kind: ManualRunKind.createDirectories,
+          state: ManualRunState.completed,
+          startedAt: DateTime.utc(2025),
+          finishedAt: DateTime.utc(2025),
+          total: 2,
+          completed: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Ultima creazione cartelle: completata (2/2 cartelle)',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Rimuovi coppia'));
+      await tester.pumpAndSettle();
+      expect(await runs.load('pair'), isNull);
+    },
+  );
   testWidgets('mostra lo stato di sviluppo', (tester) async {
     await tester.pumpWidget(const DriveSyncApp());
     await tester.pumpAndSettle();

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/sync_settings.dart';
 import '../config/google_client_id.dart';
+import '../config/manual_run_repository.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
 import '../drive/drive_id_reservations.dart';
@@ -39,6 +40,43 @@ String networkAvailabilityMessage(NetworkPolicy policy, NetworkKind network) {
   return 'Rete non consentita: il roaming è disattivato per questa coppia. Usa il Wi-Fi o dati mobili senza roaming, oppure modifica la preferenza di rete.';
 }
 
+/// Maps failures to a fixed non-sensitive category; never persists raw errors.
+ManualRunIssue manualRunIssueFor(
+  Object error, {
+  required bool interruptedByBackground,
+  required bool allowed,
+  required bool foreground,
+}) {
+  if (interruptedByBackground || !allowed || !foreground) {
+    return ManualRunIssue.connectionOrBackground;
+  }
+  if (localErrorMessage(error) != null) return ManualRunIssue.localAccess;
+  if (error is StateError) {
+    if ({
+      'Esiste già un elemento Drive con questo nome',
+      'Esiste un elemento ambiguo con questo nome',
+    }.contains(error.message)) {
+      return ManualRunIssue.collision;
+    }
+    if ({
+      'File locale cambiato dopo l’anteprima: ricalcola l’anteprima',
+      'Il file locale è cambiato durante il trasferimento',
+      'Il file locale è cambiato prima del trasferimento',
+      'La cartella non è più vuota o non è disponibile: ricalcola l’anteprima',
+    }.contains(error.message)) {
+      return ManualRunIssue.sourceChanged;
+    }
+    if ({
+      'Rete non consentita',
+      'Rete non consentita o app non attiva',
+      'App non attiva',
+    }.contains(error.message)) {
+      return ManualRunIssue.connectionOrBackground;
+    }
+  }
+  return ManualRunIssue.other;
+}
+
 class SyncPreviewPage extends StatefulWidget {
   const SyncPreviewPage({
     super.key,
@@ -57,6 +95,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     with WidgetsBindingObserver {
   late final _services = widget.services ?? PlatformServices.current();
   late final _signIn = _services.auth;
+  late final _manualRuns = ManualRunRepository();
   late final StreamSubscription<NetworkKind> _networkSubscription;
   late final NetworkGate _gate;
   PolicyHttpClient? _uploadClient;
@@ -69,6 +108,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   bool _interruptedByBackground = false;
   String? _uploadProgress;
   String? _probeMessage;
+  String? _runStatusWarning;
   double? _fileProgress;
 
   bool get _allowed => networkAllowed(
@@ -108,6 +148,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   Future<void> _uploadItems(List<PreviewItem> items) async {
     if (_busy || !_allowed || !_foreground || items.isEmpty) return;
+    final total = items.where((item) => item.newRemoteFile).length;
+    if (total == 0) return;
+    final startedAt = DateTime.now().toUtc();
+    var completed = 0;
+    var state = ManualRunState.interrupted;
+    var issue = ManualRunIssue.other;
+    var cleanupPending = false;
     setState(() {
       _busy = true;
       _error = null;
@@ -117,6 +164,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _interruptedByBackground = false;
     });
     try {
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.uploadFiles,
+          state: ManualRunState.inProgress,
+          startedAt: startedAt,
+          total: total,
+          completed: 0,
+        ),
+      );
       await _services.displayAwake.setEnabled(true);
       if (!mounted || !_foreground) throw StateError('App non attiva');
       final result = await const UploadBatch().run(
@@ -132,6 +188,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           }
         },
       );
+      completed = result.completed;
+      cleanupPending = result.cleanupPending;
+      if (result.failedPath == null) {
+        state = ManualRunState.completed;
+      } else {
+        issue = manualRunIssueFor(
+          result.error!,
+          interruptedByBackground: _interruptedByBackground,
+          allowed: _allowed,
+          foreground: _foreground,
+        );
+      }
       if (mounted) {
         setState(() {
           _result = null;
@@ -146,6 +214,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         });
       }
     } catch (error) {
+      issue = manualRunIssueFor(
+        error,
+        interruptedByBackground: _interruptedByBackground,
+        allowed: _allowed,
+        foreground: _foreground,
+      );
       if (mounted) {
         setState(() {
           _result = null;
@@ -155,11 +229,24 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         });
       }
     } finally {
+      final finishedAt = DateTime.now().toUtc();
       try {
         await _services.displayAwake.setEnabled(false);
       } catch (_) {
         // The Activity also clears the window flag when it is destroyed.
       }
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.uploadFiles,
+          state: state,
+          startedAt: startedAt,
+          finishedAt: finishedAt,
+          total: total,
+          completed: completed,
+          issue: state == ManualRunState.interrupted ? issue : null,
+          cleanupPending: cleanupPending,
+        ),
+      );
       _uploading = false;
       if (mounted) {
         setState(() {
@@ -293,6 +380,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   Future<void> _createEmptyDirectories(List<String> paths) async {
     if (_busy || !_allowed || !_foreground || paths.isEmpty) return;
+    final startedAt = DateTime.now().toUtc();
+    var state = ManualRunState.interrupted;
+    var issue = ManualRunIssue.other;
     setState(() {
       _busy = true;
       _uploading = true;
@@ -302,6 +392,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     PolicyHttpClient? client;
     var completed = 0;
     try {
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.createDirectories,
+          state: ManualRunState.inProgress,
+          startedAt: startedAt,
+          total: paths.length,
+          completed: 0,
+        ),
+      );
       await _services.displayAwake.setEnabled(true);
       final account = widget.pair.driveAccountId;
       if (account == null || _signIn.accountId != account) {
@@ -364,12 +463,19 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         );
         completed++;
       }
+      state = ManualRunState.completed;
       if (mounted) {
         setState(
           () => _error = '$completed cartelle create o già presenti su Drive.',
         );
       }
     } catch (error) {
+      issue = manualRunIssueFor(
+        error,
+        interruptedByBackground: _interruptedByBackground,
+        allowed: _allowed,
+        foreground: _foreground,
+      );
       if (mounted) {
         setState(
           () => _error = _interruptedByBackground
@@ -378,11 +484,23 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         );
       }
     } finally {
+      final finishedAt = DateTime.now().toUtc();
       client?.close();
       _uploadClient = null;
       try {
         await _services.displayAwake.setEnabled(false);
       } catch (_) {}
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.createDirectories,
+          state: state,
+          startedAt: startedAt,
+          finishedAt: finishedAt,
+          total: paths.length,
+          completed: completed,
+          issue: state == ManualRunState.interrupted ? issue : null,
+        ),
+      );
       _uploading = false;
       if (mounted) {
         setState(() {
@@ -390,6 +508,22 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           _busy = false;
           _uploadProgress = null;
         });
+      }
+    }
+  }
+
+  Future<void> _saveManualRun(ManualRunSummary summary) async {
+    try {
+      await _manualRuns.save(widget.pair.id, summary);
+      if (mounted && _runStatusWarning != null) {
+        setState(() => _runStatusWarning = null);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _runStatusWarning =
+              'Impossibile salvare l’esito dell’operazione.',
+        );
       }
     }
   }
@@ -634,6 +768,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               _error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          if (_runStatusWarning != null) Text(_runStatusWarning!),
           if (_result != null) ...[
             Text('Operazioni previste: ${_result!.items.length}'),
             if (_result!.items.any((item) => item.newRemoteFile))

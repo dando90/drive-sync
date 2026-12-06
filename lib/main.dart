@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'config/settings_repository.dart';
+import 'config/manual_run_repository.dart';
 import 'config/sync_settings.dart';
 import 'config/folder_labels.dart';
 import 'drive/drive_browser_page.dart';
@@ -35,6 +38,37 @@ String directionLabel(SyncDirection direction) => switch (direction) {
   SyncDirection.cloudToLocal => 'Da Drive al telefono',
 };
 
+String manualRunLabel(ManualRunSummary summary) {
+  final time = (summary.finishedAt ?? summary.startedAt).toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date =
+      '${two(time.day)}/${two(time.month)}/${time.year} ${two(time.hour)}:${two(time.minute)}';
+  final label = summary.kind == ManualRunKind.uploadFiles
+      ? 'Ultimo caricamento file'
+      : 'Ultima creazione cartelle';
+  final unit = summary.kind == ManualRunKind.uploadFiles ? 'file' : 'cartelle';
+  final count = '${summary.completed}/${summary.total} $unit';
+  final detail = switch (summary.issue) {
+    ManualRunIssue.connectionOrBackground =>
+      'Controlla rete e app in primo piano.',
+    ManualRunIssue.localAccess =>
+      'Controlla l’accesso alla cartella sul telefono.',
+    ManualRunIssue.collision =>
+      'Controlla gli elementi con lo stesso nome su Drive.',
+    ManualRunIssue.sourceChanged =>
+      'La cartella o un file sono cambiati: ricalcola l’anteprima.',
+    ManualRunIssue.other || null => 'Ricalcola l’anteprima per riprendere.',
+  };
+  return switch (summary.state) {
+    ManualRunState.inProgress =>
+      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'avviato' : 'avviata'} il $date, esito non ancora disponibile.',
+    ManualRunState.completed =>
+      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'completato' : 'completata'} ($count), $date.${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
+    ManualRunState.interrupted =>
+      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'interrotto' : 'interrotta'} ($count), $date. $detail${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
+  };
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
   @override
@@ -43,13 +77,30 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final _repository = SettingsRepository();
+  final _manualRuns = ManualRunRepository();
+  final _runFutures = <String, Future<ManualRunSummary?>>{};
+  late final StreamSubscription<String> _runSubscription;
   SyncSettings? _settings;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _runSubscription = ManualRunRepository.changes.listen((pairId) {
+      if (mounted &&
+          (_settings?.pairs.any((pair) => pair.id == pairId) ?? false)) {
+        setState(() {
+          _runFutures.remove(pairId);
+        });
+      }
+    });
     _load();
+  }
+
+  @override
+  void dispose() {
+    _runSubscription.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -70,6 +121,8 @@ class _SettingsPageState extends State<SettingsPage> {
         setState(() {
           _settings = settings;
           _error = null;
+          final ids = settings.pairs.map((pair) => pair.id).toSet();
+          _runFutures.removeWhere((id, _) => !ids.contains(id));
         });
       }
     } catch (error) {
@@ -100,6 +153,33 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _deleteRunStatus(String pairId) async {
+    try {
+      await _manualRuns.delete(pairId);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Coppia aggiornata, ma non è stato possibile rimuovere il vecchio esito.',
+        );
+      }
+    }
+  }
+
+  Future<void> _remove(FolderPair pair) async {
+    final settings = _settings;
+    if (settings == null) return;
+    await _save(
+      SyncSettings(
+        defaultNetwork: settings.defaultNetwork,
+        pairs: settings.pairs.where((item) => item.id != pair.id).toList(),
+      ),
+    );
+    if (!(_settings?.pairs.any((item) => item.id == pair.id) ?? true)) {
+      await _deleteRunStatus(pair.id);
+    }
+  }
+
   Future<void> _edit(FolderPair original) async {
     final updated = await Navigator.of(context).push<FolderPair>(
       MaterialPageRoute(builder: (_) => PairEditor(initial: original)),
@@ -122,6 +202,10 @@ class _SettingsPageState extends State<SettingsPage> {
             .toList(),
       ),
     );
+    if (original.id != updated.id &&
+        !(_settings?.pairs.any((pair) => pair.id == original.id) ?? true)) {
+      await _deleteRunStatus(original.id);
+    }
   }
 
   @override
@@ -177,8 +261,31 @@ class _SettingsPageState extends State<SettingsPage> {
                     return ListTile(
                       title: Text(directionLabel(pair.direction)),
                       onTap: () => _edit(pair),
-                      subtitle: Text(
-                        'Telefono: ${localFolderLabel(pair.localTreeUri)}\nDrive: ${driveFolderLabel(pair.driveFolderId, pair.driveFolderLabel)}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Telefono: ${localFolderLabel(pair.localTreeUri)}\nDrive: ${driveFolderLabel(pair.driveFolderId, pair.driveFolderLabel)}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
+                          ),
+                          FutureBuilder<ManualRunSummary?>(
+                            future: _runFutures.putIfAbsent(
+                              pair.id,
+                              () => _manualRuns.load(pair.id),
+                            ),
+                            builder: (context, snapshot) {
+                              if (snapshot.hasError) {
+                                return const Text(
+                                  'Esito ultima operazione non disponibile.',
+                                );
+                              }
+                              final summary = snapshot.data;
+                              return summary == null
+                                  ? const SizedBox.shrink()
+                                  : Text(manualRunLabel(summary));
+                            },
+                          ),
+                        ],
                       ),
                       isThreeLine: true,
                       trailing: Row(
@@ -199,14 +306,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           IconButton(
                             tooltip: 'Rimuovi coppia',
                             icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _save(
-                              SyncSettings(
-                                defaultNetwork: settings.defaultNetwork,
-                                pairs: settings.pairs
-                                    .where((p) => p.id != pair.id)
-                                    .toList(),
-                              ),
-                            ),
+                            onPressed: () => _remove(pair),
                           ),
                         ],
                       ),
