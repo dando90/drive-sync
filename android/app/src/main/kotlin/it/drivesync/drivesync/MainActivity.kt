@@ -64,7 +64,22 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "inspectDownloadTarget") {
+                if (call.method == "createExperimentalDownloadFile") {
+                    val rawUri = call.argument<String>("treeUri")
+                    val relativePath = call.argument<String>("path")
+                    if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {
+                        result.error("invalid_tree", "Cartella non valida", null)
+                    } else scannerExecutor.execute {
+                        try {
+                            val created = SafExperimentalCreate(this).create(Uri.parse(rawUri), relativePath)
+                            runOnUiThread { result.success(created) }
+                        } catch (e: SecurityException) {
+                            runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("local_creation_uncertain", "Creazione locale non verificata", null) }
+                        }
+                    }
+                } else if (call.method == "inspectDownloadTarget") {
                     val rawUri = call.argument<String>("treeUri")
                     val relativePath = call.argument<String>("path")
                     if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {
