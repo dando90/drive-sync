@@ -2,7 +2,7 @@
 
 ## Architettura
 
-- `lib/sync`: pianificazione, contratti degli archivi e motore preliminare. Lo storico usa SQLite. La prova manuale usa un blocco Android valido solo nello stesso processo; il blocco SQLite persistente non è ancora collegato e richiede una procedura di recupero per la sincronizzazione futura.
+- `lib/sync`: pianificazione, contratti degli archivi e motore preliminare. Lo storico usa SQLite. La prova manuale usa un blocco Android su file condiviso fra processi collaboranti; il blocco SQLite persistente non è ancora collegato e richiede una procedura di recupero per la sincronizzazione futura.
 - `lib/config`: modello serializzabile delle coppie e delle politiche di rete. La configurazione è salvata localmente tramite shared_preferences.
 - `lib/platform`: selettore Android tramite Storage Access Framework. Android conserva il permesso sull'URI scelto, che può essere salvato nella configurazione di una coppia. La scansione locale in sola lettura è sperimentale; una prima prova manuale ha restituito il numero atteso di file in una cartella scelta. Restano da verificare altri casi e provider.
 - `lib/drive`: lettura paginata, inventario e componenti di trasferimento. Unicamente il caricamento manuale di file nuovi è collegato all'app; il download non è ancora supportato. L'utente ha verificato su dispositivo il caricamento di un file non vuoto e di un file vuoto con Drive reale.
@@ -107,3 +107,12 @@ foreach ($volume in $volumes) {
 ```
 
 Il volume `android_debug` contiene la chiave di firma: proteggere il backup. Questa procedura trasferisce le cache Docker, non le credenziali o le configurazioni Google Cloud, che vanno conservate separatamente. Trasferire volumi tra sistemi con architetture CPU diverse può richiedere il riscaricamento delle dipendenze appropriate.
+## Verifica del blocco fra processi
+
+Il blocco Android usa un file privato condiviso dai processi collaboranti. Non eliminare o sostituire tale file mentre l'app è in esecuzione. Il test seguente verifica esclusione e rilascio dopo terminazione su JVM Linux nel container; non sostituisce una prova su Android:
+
+```sh
+docker compose run --rm android sh -c 'mkdir -p build/native-lock-test && javac -d build/native-lock-test android/app/src/main/java/it/drivesync/drivesync/ProcessFileLock.java test/native/ProcessFileLockHarness.java && java -cp build/native-lock-test ProcessFileLockHarness'
+```
+
+Il blocco non protegge da modifiche di altre app né riconcilia richieste remote già inviate; un proprietario abbandonato in un processo ancora attivo non viene fatto scadere automaticamente.

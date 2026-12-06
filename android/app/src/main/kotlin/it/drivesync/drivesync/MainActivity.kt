@@ -5,27 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
 import java.util.concurrent.Executors
-import java.util.UUID
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
-    companion object {
-        // Foreground-only prototype: all app components currently run in this
-        // process. Process death releases the lock, without a stale DB lease.
-        private var uploadOwner: String? = null
-        @Synchronized private fun acquireUpload(): String? {
-            if (uploadOwner != null) return null
-            return UUID.randomUUID().toString().also { uploadOwner = it }
-        }
-        @Synchronized private fun releaseUpload(token: String): Boolean {
-            if (uploadOwner != token) return false
-            uploadOwner = null
-            return true
-        }
-    }
     private val channelName = "it.drivesync/folders"
     private val selectFolder = 1001
     private var pending: MethodChannel.Result? = null
@@ -51,10 +37,20 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/run_guard")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "acquire" -> result.success(acquireUpload())
+                    "acquire" -> {
+                        try {
+                            result.success(ProcessFileLock.tryAcquire(File(filesDir, "drivesync_run.lock")))
+                        } catch (e: Exception) {
+                            result.error("lock_unavailable", "Impossibile coordinare la sincronizzazione", null)
+                        }
+                    }
                     "release" -> {
                         val token = call.argument<String>("token")
-                        result.success(token != null && releaseUpload(token))
+                        try {
+                            result.success(token != null && ProcessFileLock.release(token))
+                        } catch (e: Exception) {
+                            result.error("lock_release_failed", "Impossibile rilasciare il blocco", null)
+                        }
                     }
                     else -> result.notImplemented()
                 }

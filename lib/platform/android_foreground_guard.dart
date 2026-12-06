@@ -2,8 +2,9 @@ import 'package:flutter/services.dart';
 
 import '../sync/run_guard.dart';
 
-/// Process-wide Android guard for foreground-only upload tests. A worker in
-/// another process would require a different cross-process coordination scheme.
+/// Android guard for the foreground prototype. Cooperating app processes must
+/// use the same private lock file; non-cooperating apps are not constrained.
+/// An abandoned owner in a surviving process is never expired by time.
 class AndroidForegroundGuard implements SyncRunGuard {
   AndroidForegroundGuard({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('it.drivesync/run_guard');
