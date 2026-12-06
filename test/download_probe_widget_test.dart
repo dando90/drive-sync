@@ -17,6 +17,17 @@ class TestFolders extends Fake implements LocalFolders {
   bool available = true;
   bool empty = false;
   String? checkedPath;
+  String? disposableTree;
+  @override
+  Future<String?> pickFolder() async => 'content://test/dedicated';
+  @override
+  Future<({String name, bool passed})> probeDisposableAppend(
+    String treeUri,
+  ) async {
+    disposableTree = treeUri;
+    return (name: 'drivesync-prova-test.txt', passed: true);
+  }
+
   @override
   Future<LocalSnapshot> scan(String treeUri) async => LocalSnapshot(
     files: empty
@@ -120,6 +131,25 @@ void main() {
         findsOneWidget,
       );
       expect(folders.checkedPath, isNull);
+      await tester.ensureVisible(
+        find.text('Prova scrittura in cartella di test'),
+      );
+      await tester.tap(find.text('Prova scrittura in cartella di test'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cartella vuota dedicata'), findsOneWidget);
+      await tester.tap(find.text('Annulla'));
+      await tester.pumpAndSettle();
+      expect(folders.disposableTree, isNull);
+      await tester.tap(find.text('Prova scrittura in cartella di test'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scegli cartella di prova'));
+      await tester.pumpAndSettle();
+      expect(folders.disposableTree, 'content://test/dedicated');
+      expect(find.textContaining('drivesync-prova-test.txt'), findsOneWidget);
+      expect(
+        find.textContaining('Il download non è ancora abilitato'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
     },

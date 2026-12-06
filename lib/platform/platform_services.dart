@@ -74,6 +74,10 @@ class _UnsupportedGuard implements SyncRunGuard {
 
 class _UnsupportedLocal implements LocalFolders {
   @override
+  Future<({String name, bool passed})> probeDisposableAppend(
+    String treeUri,
+  ) async => throw UnsupportedError('Piattaforma non ancora supportata');
+  @override
   Future<bool> probeNonDestructiveAppendAccess(
     String treeUri,
     String path,

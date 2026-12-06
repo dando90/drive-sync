@@ -4,6 +4,7 @@ import '../sync/sync_planner.dart';
 import '../sync/upload_source.dart';
 import 'android_tree_scanner.dart';
 import 'android_append_access_probe.dart';
+import 'package:flutter/services.dart';
 import 'local_folder_picker.dart';
 
 class AndroidLocalFolders implements LocalFolders {
@@ -17,6 +18,29 @@ class AndroidLocalFolders implements LocalFolders {
   final LocalFolderPicker _picker;
   final AndroidTreeScanner _scanner;
   final AndroidAppendAccessProbe _appendProbe;
+
+  @override
+  Future<({String name, bool passed})> probeDisposableAppend(
+    String treeUri,
+  ) async {
+    final tree = Uri.tryParse(treeUri);
+    if (tree?.scheme != 'content' ||
+        tree?.authority != 'com.android.externalstorage.documents') {
+      throw const FormatException('Cartella di prova non valida');
+    }
+    final result = await const MethodChannel('it.drivesync/folders')
+        .invokeMapMethod<String, dynamic>('probeDisposableAppend', {
+          'treeUri': treeUri,
+        });
+    final name = result?['name'];
+    final passed = result?['passed'];
+    if (name is! String ||
+        !RegExp(r'^drivesync-prova-[a-f0-9]{32}\.txt$').hasMatch(name) ||
+        passed is! bool) {
+      throw StateError('Risultato della prova non disponibile');
+    }
+    return (name: name, passed: passed);
+  }
 
   @override
   Future<bool> probeNonDestructiveAppendAccess(String treeUri, String path) =>

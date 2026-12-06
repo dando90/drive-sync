@@ -6,6 +6,7 @@ import android.net.Uri
 import android.view.WindowManager
 import java.util.concurrent.Executors
 import java.io.File
+import java.util.UUID
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -60,7 +61,29 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "probeExperimentalAppendAccess") {
+                if (call.method == "probeDisposableAppend") {
+                    val rawUri = call.argument<String>("treeUri")
+                    if (rawUri.isNullOrEmpty()) {
+                        result.error("invalid_tree", "Cartella non valida", null)
+                    } else scannerExecutor.execute {
+                        val name = "drivesync-prova-${UUID.randomUUID().toString().replace("-", "")}.txt"
+                        var token: String? = null
+                        var passed = false
+                        try {
+                            token = ProcessFileLock.tryAcquire(File(filesDir, "drivesync_run.lock"))
+                            check(token != null) { "Altra operazione attiva" }
+                            SafAppendWriteProbe(this).run(Uri.parse(rawUri), name)
+                            passed = true
+                        } catch (_: Exception) {
+                            // An uncertain file is deliberately left in place.
+                        } finally {
+                            if (token != null) {
+                                try { if (!ProcessFileLock.release(token)) passed = false } catch (_: Exception) { passed = false }
+                            }
+                        }
+                        runOnUiThread { result.success(mapOf("name" to name, "passed" to passed)) }
+                    }
+                } else if (call.method == "probeExperimentalAppendAccess") {
                     val rawUri = call.argument<String>("treeUri")
                     val relativePath = call.argument<String>("path")
                     if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {

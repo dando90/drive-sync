@@ -645,6 +645,55 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     SyncAction.none => 'Nessuna operazione',
   };
 
+  Future<void> _probeDisposableAppend() async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Prova scrittura download'),
+        content: const Text(
+          'Scegli una cartella vuota dedicata alle prove, non sincronizzata. Verrà creato un piccolo file di prova, che potrai eliminare manualmente. Non selezionare cartelle con file personali.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Scegli cartella di prova'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _probeMessage = null;
+    });
+    try {
+      final tree = await _services.local.pickFolder();
+      if (tree == null) return;
+      final result = await _services.local.probeDisposableAppend(tree);
+      if (mounted) {
+        setState(
+          () => _probeMessage = result.passed
+              ? 'Prova di scrittura riuscita. File di prova: ${result.name}. Puoi eliminarlo manualmente. Il download non è ancora abilitato.'
+              : 'Prova di scrittura non riuscita. Potrebbe essere stato creato il file ${result.name} nella cartella scelta: controlla ed eliminalo manualmente se presente.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              'Prova non disponibile. Nella cartella di prova controlla se è stato creato un file con nome drivesync-prova e, se presente, eliminalo manualmente.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _probeLocalAppend() async {
     if (_busy) return;
     setState(() {
@@ -742,6 +791,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             TextButton(
               onPressed: !_busy ? _probeLocalAppend : null,
               child: const Text('Verifica compatibilità download'),
+            ),
+            TextButton(
+              onPressed: !_busy ? _probeDisposableAppend : null,
+              child: const Text('Prova scrittura in cartella di test'),
             ),
             if (_probeMessage != null) Text(_probeMessage!),
             const SizedBox(height: 8),
