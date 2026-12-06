@@ -13,6 +13,80 @@ DriveBinaryFile sample({String? hash}) => DriveBinaryFile(
 );
 
 void main() {
+  test(
+    'does not request file data if policy changes during authentication',
+    () async {
+      var allowed = true;
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return http.Response('abc', 200);
+      });
+      final resolver = DriveChecksumResolver(
+        client: client,
+        headers: () async {
+          allowed = false;
+          return {};
+        },
+      );
+      await expectLater(
+        resolver.resolve(sample(), networkPermitted: () => allowed),
+        throwsStateError,
+      );
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'does not request metadata if policy changes during authentication',
+    () async {
+      var allowed = true;
+      var headerCalls = 0;
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return http.Response('abc', 200);
+      });
+      final resolver = DriveChecksumResolver(
+        client: client,
+        headers: () async {
+          if (++headerCalls == 2) allowed = false;
+          return {};
+        },
+      );
+      await expectLater(
+        resolver.resolve(sample(), networkPermitted: () => allowed),
+        throwsStateError,
+      );
+      expect(calls, 1);
+    },
+  );
+
+  test(
+    'does not accept metadata if policy changes before its response',
+    () async {
+      var allowed = true;
+      var calls = 0;
+      final client = MockClient((_) async {
+        if (++calls == 1) return http.Response('abc', 200);
+        allowed = false;
+        return http.Response(
+          '{"size":"3","modifiedTime":"2025-01-01T00:00:00Z"}',
+          200,
+        );
+      });
+      final resolver = DriveChecksumResolver(
+        client: client,
+        headers: () async => {},
+      );
+      await expectLater(
+        resolver.resolve(sample(), networkPermitted: () => allowed),
+        throwsStateError,
+      );
+      expect(calls, 2);
+    },
+  );
+
   test('uses a valid Drive checksum without downloading', () async {
     final client = MockClient(
       (_) async => throw StateError('unexpected request'),

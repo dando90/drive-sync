@@ -35,8 +35,14 @@ class DriveChecksumResolver {
       }),
     );
     request.headers.addAll(await headers());
+    if (!networkPermitted()) throw StateError('Rete non consentita');
     final response = await client.send(request);
+    if (!networkPermitted()) {
+      await response.stream.listen(null).cancel();
+      throw StateError('Rete non consentita');
+    }
     if (response.statusCode != 200) {
+      await response.stream.listen(null).cancel();
       throw StateError('Lettura Drive fallita (HTTP ${response.statusCode})');
     }
     var count = 0;
@@ -64,10 +70,13 @@ class DriveChecksumResolver {
       '/drive/v3/files/${file.id}',
       {'fields': 'size,modifiedTime,sha256Checksum'},
     );
+    final metadataHeaders = await headers();
+    if (!networkPermitted()) throw StateError('Rete non consentita');
     final responseMetadata = await client.get(
       metadataUri,
-      headers: await headers(),
+      headers: metadataHeaders,
     );
+    if (!networkPermitted()) throw StateError('Rete non consentita');
     if (responseMetadata.statusCode != 200) {
       throw StateError(
         'Verifica Drive fallita (HTTP ${responseMetadata.statusCode})',

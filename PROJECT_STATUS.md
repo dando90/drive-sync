@@ -15,6 +15,7 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 - Un errore tecnico durante il caricamento di uno screenshot non è stato riprodotto; il secondo tentativo è riuscito. La successiva prova ha mostrato che il blocco dello schermo interrompe il caricamento, ma non è possibile affermare che fosse la causa del primo errore.
 - Quando la cartella locale di una coppia è stata eliminata, Android ha negato l'accesso e l'anteprima si è fermata. Il messaggio comprensibile introdotto in seguito è stato verificato dall'utente. Non interpretare un errore di accesso o una scansione incompleta come eliminazione dei file.
 - L'anteprima e gli upload applicano la policy di rete e interrompono le richieste quando rilevano una rete vietata; Android può comunicare le variazioni in ritardo. La verifica di rete e roaming in tutte le condizioni resta incompleta.
+- Quando l'anteprima deve leggere un file Drive privo di checksum, ricontrolla la rete dopo la preparazione delle credenziali e dopo le risposte prima di usare i dati. Analisi e 21 test mirati di checksum, download e client di rete passati; la modifica non è ancora inclusa in un APK provato sul Pixel.
 
 ## Ultima prova e build
 
