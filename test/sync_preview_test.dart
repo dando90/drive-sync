@@ -134,6 +134,42 @@ void main() {
     expect(result.items.single.newRemoteFile, isTrue);
     expect(history.saved, isFalse);
   });
+  test('shows a conflict when the destination changed more recently', () async {
+    final old = FileVersion(fingerprint: 'old', modifiedAt: DateTime.utc(2024));
+    final local = FileVersion(
+      fingerprint: 'local',
+      modifiedAt: DateTime.utc(2025),
+    );
+    final history = History()
+      ..values['file.txt'] = PreviousVersions(local: old, cloud: old);
+    final preview = SyncPreview(
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: 'file.txt', version: local)],
+      ),
+      driveScan: () async => DriveInventoryResult(
+        files: [
+          DriveBinaryFile(
+            id: 'id',
+            path: 'file.txt',
+            modifiedAt: DateTime.utc(2026),
+            size: 3,
+            sha256: null,
+          ),
+        ],
+        unsupported: const [],
+      ),
+      checksum: (_, __) async => 'remote',
+      history: history,
+    );
+    final result = await preview.inspect(
+      pairId: 'pair',
+      direction: SyncDirection.localToCloud,
+      networkPermitted: () => true,
+    );
+    expect(result.items.single.action, SyncAction.conflict);
+    expect(result.items.single.newRemoteFile, isFalse);
+    expect(history.saved, isFalse);
+  });
   test(
     'offers recovery for a matching reservation in a nested folder',
     () async {

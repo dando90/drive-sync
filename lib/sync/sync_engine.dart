@@ -27,11 +27,18 @@ class SyncEngine {
     }
 
     checkNetwork();
-    final previous = Map<String, PreviousVersions>.of(await history.load(pairId));
+    final previous = Map<String, PreviousVersions>.of(
+      await history.load(pairId),
+    );
     final localFiles = _index(await local.scan());
     checkNetwork();
     final cloudFiles = _index(await cloud.scan());
-    final paths = {...previous.keys, ...localFiles.keys, ...cloudFiles.keys}.toList()..sort();
+    checkNetwork();
+    final paths = {
+      ...previous.keys,
+      ...localFiles.keys,
+      ...cloudFiles.keys,
+    }.toList()..sort();
     final conflicts = <String>[];
     var completed = 0;
     for (final path in paths) {
@@ -54,7 +61,9 @@ class SyncEngine {
         final currentLocal = _index(await local.scan())[path]?.version;
         checkNetwork();
         final currentCloud = _index(await cloud.scan())[path]?.version;
-        if (!_same(currentLocal, localVersion) || !_same(currentCloud, cloudVersion)) {
+        checkNetwork();
+        if (!_unchanged(currentLocal, localVersion) ||
+            !_unchanged(currentCloud, cloudVersion)) {
           conflicts.add(path);
           continue;
         }
@@ -74,39 +83,67 @@ class SyncEngine {
       }
       checkNetwork();
       final verifiedLocal = _index(await local.scan())[path]?.version;
+      checkNetwork();
       final verifiedCloud = _index(await cloud.scan())[path]?.version;
+      checkNetwork();
       final valid = switch (action) {
-        SyncAction.upload => verifiedLocal != null &&
-            _same(verifiedLocal, localVersion) &&
-            _same(verifiedLocal, verifiedCloud),
-        SyncAction.download => verifiedCloud != null &&
-            _same(verifiedCloud, cloudVersion) &&
-            _same(verifiedLocal, verifiedCloud),
-        SyncAction.deleteLocal => verifiedLocal == null && _same(verifiedCloud, cloudVersion),
-        SyncAction.deleteCloud => verifiedCloud == null && _same(verifiedLocal, localVersion),
-        SyncAction.none => _same(verifiedLocal, localVersion) && _same(verifiedCloud, cloudVersion),
+        SyncAction.upload =>
+          verifiedLocal != null &&
+              _unchanged(verifiedLocal, localVersion) &&
+              _same(verifiedLocal, verifiedCloud),
+        SyncAction.download =>
+          verifiedCloud != null &&
+              _unchanged(verifiedCloud, cloudVersion) &&
+              _same(verifiedLocal, verifiedCloud),
+        SyncAction.deleteLocal =>
+          verifiedLocal == null && _unchanged(verifiedCloud, cloudVersion),
+        SyncAction.deleteCloud =>
+          verifiedCloud == null && _unchanged(verifiedLocal, localVersion),
+        SyncAction.none =>
+          _unchanged(verifiedLocal, localVersion) &&
+              _unchanged(verifiedCloud, cloudVersion),
         SyncAction.conflict => false,
       };
       if (!valid) throw StateError('Verifica non riuscita: $path');
+      // Do not turn ignored, one-sided or divergent files into a baseline.
+      // In particular, a destination file present on first run remains
+      // untracked until both copies agree or an explicit transfer succeeds.
+      if (action == SyncAction.none && !_same(verifiedLocal, verifiedCloud)) {
+        continue;
+      }
       if (verifiedLocal == null && verifiedCloud == null) {
         previous.remove(path);
       } else {
-        previous[path] = PreviousVersions(local: verifiedLocal, cloud: verifiedCloud);
+        previous[path] = PreviousVersions(
+          local: verifiedLocal,
+          cloud: verifiedCloud,
+        );
       }
       await history.save(pairId, Map<String, PreviousVersions>.of(previous));
       if (action != SyncAction.none) completed++;
     }
-    return SyncReport(completed: completed, conflicts: List.unmodifiable(conflicts));
+    checkNetwork();
+    return SyncReport(
+      completed: completed,
+      conflicts: List.unmodifiable(conflicts),
+    );
   }
 
   Map<String, StoredFile> _index(List<StoredFile> files) {
     final result = <String, StoredFile>{};
     for (final file in files) {
       final parts = file.path.split('/');
-      if (file.path.isEmpty || parts.any((p) => p.isEmpty || p == '.' || p == '..') || file.path.contains(r'\')) {
+      if (file.path.isEmpty ||
+          parts.any((p) => p.isEmpty || p == '.' || p == '..') ||
+          file.path.contains(r'\')) {
         throw StateError('Percorso non valido: ${file.path}');
       }
-      if (result.containsKey(file.path)) throw StateError('Percorso duplicato: ${file.path}');
+      if (result.containsKey(file.path)) {
+        throw StateError('Percorso duplicato: ${file.path}');
+      }
+      if (file.version.fingerprint.isEmpty) {
+        throw StateError('Impronta file non disponibile');
+      }
       result[file.path] = file;
     }
     return result;
@@ -114,4 +151,10 @@ class SyncEngine {
 
   bool _same(FileVersion? a, FileVersion? b) =>
       a == null ? b == null : b != null && a.fingerprint == b.fingerprint;
+
+  bool _unchanged(FileVersion? a, FileVersion? b) => a == null
+      ? b == null
+      : b != null &&
+            a.fingerprint == b.fingerprint &&
+            a.modifiedAt.isAtSameMomentAs(b.modifiedAt);
 }

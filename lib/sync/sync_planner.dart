@@ -6,7 +6,8 @@ enum NetworkPolicy { wifiOnly, mobile, roaming }
 enum NetworkKind { offline, wifi, mobile, roaming, unknown }
 
 /// Unknown networks are denied, rather than risking unexpected mobile charges.
-bool networkAllowed(NetworkPolicy policy, NetworkKind network) => switch (network) {
+bool networkAllowed(NetworkPolicy policy, NetworkKind network) =>
+    switch (network) {
       NetworkKind.wifi => true,
       NetworkKind.mobile => policy != NetworkPolicy.wifiOnly,
       NetworkKind.roaming => policy == NetworkPolicy.roaming,
@@ -43,6 +44,14 @@ class SyncPlanner {
     required FileVersion? cloud,
     PreviousVersions? previous,
   }) {
+    if (previous != null && previous.local == null && previous.cloud == null) {
+      throw const FormatException('Storico del file vuoto');
+    }
+    for (final version in [local, cloud, previous?.local, previous?.cloud]) {
+      if (version != null && version.fingerprint.isEmpty) {
+        throw const FormatException('Impronta del file non disponibile');
+      }
+    }
     final localChanged = !_same(local, previous?.local);
     final cloudChanged = !_same(cloud, previous?.cloud);
     if (previous == null) {
@@ -59,6 +68,22 @@ class SyncPlanner {
       if (cloud == null) return SyncAction.upload;
       return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
     }
+    // A previous pair with different contents is not a shared successful
+    // baseline. Never infer an update or deletion from that ambiguous state.
+    if (previous.local != null &&
+        previous.cloud != null &&
+        !_same(previous.local, previous.cloud)) {
+      return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
+    }
+    // A one-sided historical entry is not a common verified baseline. If the
+    // other side later gains a different file, do not overwrite either copy.
+    if (local != null &&
+        cloud != null &&
+        !_same(local, cloud) &&
+        ((previous.local == null && previous.cloud != null) ||
+            (previous.cloud == null && previous.local != null))) {
+      return SyncAction.conflict;
+    }
     if (direction == SyncDirection.localToCloud) {
       if (!localChanged) return SyncAction.none;
       if (local == null) {
@@ -67,6 +92,11 @@ class SyncPlanner {
       }
       if (cloudChanged && cloud == null && previous.cloud != null) {
         return SyncAction.conflict;
+      }
+      if (cloudChanged && cloud != null && !_same(local, cloud)) {
+        return _newest(local, cloud) == SyncAction.upload
+            ? SyncAction.upload
+            : SyncAction.conflict;
       }
       return _same(local, cloud) ? SyncAction.none : SyncAction.upload;
     }
@@ -79,6 +109,11 @@ class SyncPlanner {
       if (localChanged && local == null && previous.local != null) {
         return SyncAction.conflict;
       }
+      if (localChanged && local != null && !_same(local, cloud)) {
+        return _newest(local, cloud) == SyncAction.download
+            ? SyncAction.download
+            : SyncAction.conflict;
+      }
       return _same(local, cloud) ? SyncAction.none : SyncAction.download;
     }
     if (!localChanged && !cloudChanged) return SyncAction.none;
@@ -87,7 +122,9 @@ class SyncPlanner {
       if (local == null || cloud == null) return SyncAction.conflict;
       return _newest(local, cloud);
     }
-    if (localChanged) return local == null ? SyncAction.deleteCloud : SyncAction.upload;
+    if (localChanged) {
+      return local == null ? SyncAction.deleteCloud : SyncAction.upload;
+    }
     return cloud == null ? SyncAction.deleteLocal : SyncAction.download;
   }
 
