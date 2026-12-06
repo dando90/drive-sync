@@ -64,7 +64,22 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "createExperimentalDownloadFile") {
+                if (call.method == "probeExperimentalAppendAccess") {
+                    val rawUri = call.argument<String>("treeUri")
+                    val relativePath = call.argument<String>("path")
+                    if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {
+                        result.error("invalid_tree", "Cartella non valida", null)
+                    } else scannerExecutor.execute {
+                        try {
+                            val canAppend = SafAppendAccessProbe(this).probe(Uri.parse(rawUri), relativePath)
+                            runOnUiThread { result.success(canAppend) }
+                        } catch (e: SecurityException) {
+                            runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("probe_failed", "Verifica non disponibile", null) }
+                        }
+                    }
+                } else if (call.method == "createExperimentalDownloadFile") {
                     val rawUri = call.argument<String>("treeUri")
                     val relativePath = call.argument<String>("path")
                     if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {

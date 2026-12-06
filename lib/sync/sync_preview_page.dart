@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -43,16 +44,18 @@ class SyncPreviewPage extends StatefulWidget {
     super.key,
     required this.pair,
     required this.defaultNetwork,
+    this.services,
   });
   final FolderPair pair;
   final NetworkPolicy defaultNetwork;
+  final PlatformServices? services;
   @override
   State<SyncPreviewPage> createState() => _SyncPreviewPageState();
 }
 
 class _SyncPreviewPageState extends State<SyncPreviewPage>
     with WidgetsBindingObserver {
-  final _services = PlatformServices.current();
+  late final _services = widget.services ?? PlatformServices.current();
   late final _signIn = _services.auth;
   late final StreamSubscription<NetworkKind> _networkSubscription;
   late final NetworkGate _gate;
@@ -65,6 +68,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   bool _uploading = false;
   bool _interruptedByBackground = false;
   String? _uploadProgress;
+  String? _probeMessage;
   double? _fileProgress;
 
   bool get _allowed => networkAllowed(
@@ -507,6 +511,71 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     SyncAction.none => 'Nessuna operazione',
   };
 
+  Future<void> _probeLocalAppend() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _probeMessage = null;
+    });
+    try {
+      final snapshot = await _services.local.scan(widget.pair.localTreeUri);
+      if (!mounted) return;
+      if (snapshot.files.isEmpty) {
+        setState(
+          () => _probeMessage =
+              'Aggiungi un piccolo file di prova alla cartella e ripeti la verifica.',
+        );
+        return;
+      }
+      final files = snapshot.files.map((file) => file.path).toList()..sort();
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Scegli un file di prova'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: 320,
+            child: ListView.builder(
+              itemCount: files.length,
+              itemBuilder: (context, index) => ListTile(
+                title: Text(files[index]),
+                onTap: () => Navigator.pop(context, files[index]),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annulla'),
+            ),
+          ],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      final available = await _services.local.probeNonDestructiveAppendAccess(
+        widget.pair.localTreeUri,
+        selected,
+      );
+      if (mounted) {
+        setState(
+          () => _probeMessage = available
+              ? 'Accesso in aggiunta disponibile per il file scelto. La verifica non garantisce ancora un download sicuro.'
+              : 'Accesso in aggiunta non disponibile per il file scelto. Non è stato scritto alcun contenuto.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              localErrorMessage(error) ??
+              'Verifica non disponibile. Controlla l’accesso alla cartella e riprova.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Anteprima sincronizzazione')),
@@ -531,6 +600,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
           ),
           const SizedBox(height: 8),
+          if (kDebugMode &&
+              defaultTargetPlatform == TargetPlatform.android) ...[
+            const Text(
+              'Diagnostica download: scegli un file di prova nella cartella locale. La verifica non scrive contenuti.',
+            ),
+            TextButton(
+              onPressed: !_busy ? _probeLocalAppend : null,
+              child: const Text('Verifica compatibilità download'),
+            ),
+            if (_probeMessage != null) Text(_probeMessage!),
+            const SizedBox(height: 8),
+          ],
           Text(
             networkAvailabilityMessage(
               effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),

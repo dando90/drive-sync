@@ -1,0 +1,114 @@
+import 'package:drivesync/config/sync_settings.dart';
+import 'package:drivesync/platform/platform_services.dart';
+import 'package:drivesync/ports/display_awake.dart';
+import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/local_folders.dart';
+import 'package:drivesync/ports/network_events.dart';
+import 'package:drivesync/ports/secret_vault.dart';
+import 'package:drivesync/sync/run_guard.dart';
+import 'package:drivesync/sync/storage.dart';
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview_page.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class TestFolders extends Fake implements LocalFolders {
+  bool available = true;
+  String? checkedPath;
+  @override
+  Future<LocalSnapshot> scan(String treeUri) async => LocalSnapshot(
+    files: [
+      StoredFile(
+        path: 'demo.txt',
+        version: FileVersion(
+          fingerprint: 'a' * 64,
+          modifiedAt: DateTime.utc(2025),
+        ),
+      ),
+    ],
+  );
+  @override
+  Future<bool> probeNonDestructiveAppendAccess(
+    String treeUri,
+    String path,
+  ) async {
+    checkedPath = path;
+    return available;
+  }
+}
+
+class TestNetwork extends Fake implements NetworkEvents {
+  @override
+  Stream<NetworkKind> watch() => const Stream.empty();
+}
+
+class TestDisplay extends Fake implements DisplayAwake {
+  @override
+  Future<void> setEnabled(bool enabled) async {}
+}
+
+class TestAuth extends Fake implements DriveAuth {}
+
+class TestVault extends Fake implements SecretVault {}
+
+class TestGuard extends Fake implements SyncRunGuard {}
+
+void main() {
+  testWidgets(
+    'diagnostic probes the selected file without starting a transfer',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final folders = TestFolders();
+      final services = PlatformServices(
+        local: folders,
+        network: TestNetwork(),
+        auth: TestAuth(),
+        openHistory: () async => throw StateError('unexpected history'),
+        runGuard: TestGuard(),
+        vault: TestVault(),
+        displayAwake: TestDisplay(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SyncPreviewPage(
+            pair: const FolderPair(
+              id: 'pair',
+              localTreeUri: 'content://tree/local',
+              driveFolderId: 'drive',
+              direction: SyncDirection.bidirectional,
+            ),
+            defaultNetwork: NetworkPolicy.wifiOnly,
+            services: services,
+          ),
+        ),
+      );
+      await tester.tap(find.text('Verifica compatibilità download'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Scegli un file di prova'), findsOneWidget);
+      await tester.tap(find.text('demo.txt'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(folders.checkedPath, 'demo.txt');
+      expect(
+        find.textContaining('non garantisce ancora un download sicuro'),
+        findsOneWidget,
+      );
+      folders.available = false;
+      await tester.tap(find.text('Verifica compatibilità download'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('demo.txt'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.textContaining('Accesso in aggiunta non disponibile'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+}

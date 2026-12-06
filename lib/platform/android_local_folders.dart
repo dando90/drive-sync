@@ -3,14 +3,24 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/upload_source.dart';
 import 'android_tree_scanner.dart';
+import 'android_append_access_probe.dart';
 import 'local_folder_picker.dart';
 
 class AndroidLocalFolders implements LocalFolders {
-  AndroidLocalFolders({LocalFolderPicker? picker, AndroidTreeScanner? scanner})
-    : _picker = picker ?? LocalFolderPicker(),
-      _scanner = scanner ?? AndroidTreeScanner();
+  AndroidLocalFolders({
+    LocalFolderPicker? picker,
+    AndroidTreeScanner? scanner,
+    AndroidAppendAccessProbe? appendProbe,
+  }) : _picker = picker ?? LocalFolderPicker(),
+       _scanner = scanner ?? AndroidTreeScanner(),
+       _appendProbe = appendProbe ?? AndroidAppendAccessProbe();
   final LocalFolderPicker _picker;
   final AndroidTreeScanner _scanner;
+  final AndroidAppendAccessProbe _appendProbe;
+
+  @override
+  Future<bool> probeNonDestructiveAppendAccess(String treeUri, String path) =>
+      _appendProbe.probe(treeUri, path);
 
   @override
   Future<String?> pickFolder() => _picker.pick();

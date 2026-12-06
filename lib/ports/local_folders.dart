@@ -15,6 +15,10 @@ abstract interface class LocalFolders {
   /// incomplete, ambiguous or directory-conflicting paths must throw.
   Future<FileVersion?> inspectFileIfPresent(String treeUri, String path);
 
+  /// Diagnostic only: a positive result is not a guarantee of safe writes.
+  /// Implementations must not write or truncate any content.
+  Future<bool> probeNonDestructiveAppendAccess(String treeUri, String path);
+
   /// Reject missing, ambiguous or changed files before exposing a source.
   /// The fingerprint must match [expected], even if the path still exists.
   Future<UploadSource> openSource(
