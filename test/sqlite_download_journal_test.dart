@@ -55,7 +55,7 @@ void main() {
 
   test('intent and uncertain creation survive reopening', () async {
     var journal = SqliteDownloadJournal(db);
-    await journal.prepare(prepared());
+    await journal.prepareRecoverable(prepared(), source());
     await journal.advance(current: prepared(), nextPhase: 'creating');
     await db.close();
     db = await databaseFactoryFfi.openDatabase(
@@ -89,7 +89,7 @@ void main() {
     'refuses duplicate intent, stale transitions and unsafe paths',
     () async {
       final journal = SqliteDownloadJournal(db);
-      await journal.prepare(prepared());
+      await journal.prepareRecoverable(prepared(), source());
       await expectLater(
         journal.prepare(prepared()),
         throwsA(isA<DatabaseException>()),
@@ -248,22 +248,17 @@ void main() {
     () async {
       final journal = SqliteDownloadJournal(db);
       await journal.prepare(prepared());
-      await journal.advance(current: prepared(), nextPhase: 'creating');
-      var pending = (await journal.load('pair', 'folder/file.txt'))!;
-      await journal.advance(
-        current: pending,
-        nextPhase: 'created',
-        documentId: 'temp',
+      await expectLater(
+        journal.advance(current: prepared(), nextPhase: 'creating'),
+        throwsStateError,
       );
-      pending = (await journal.load('pair', 'folder/file.txt'))!;
-      await journal.advance(current: pending, nextPhase: 'publishing');
-      pending = (await journal.load('pair', 'folder/file.txt'))!;
-      await journal.advance(
-        current: pending,
-        nextPhase: 'published',
-        documentId: 'final',
+      await db.update(
+        'download_publications',
+        {'phase': 'published', 'document_id': 'final'},
+        where: 'operation_id = ?',
+        whereArgs: [prepared().operationId],
       );
-      pending = (await journal.load('pair', 'folder/file.txt'))!;
+      final pending = (await journal.load('pair', 'folder/file.txt'))!;
       final version = FileVersion(
         fingerprint: 'b' * 64,
         modifiedAt: DateTime.utc(2025),

@@ -208,24 +208,29 @@ class SqliteDownloadJournal {
             (nextDocument == null || nextDocument.isEmpty))) {
       throw const FormatException('Transizione download non valida');
     }
-    final changed = await database.update(
-      'download_publications',
-      {'phase': nextPhase, 'document_id': nextDocument},
-      where:
-          'pair_id = ? AND path = ? AND operation_id = ? AND phase = ? '
-          'AND stage_key = ? AND root_id = ? AND '
-          '${current.documentId == null ? 'document_id IS NULL' : 'document_id = ?'}',
-      whereArgs: [
-        current.pairId,
-        current.path,
-        current.operationId,
-        current.phase,
-        current.stageKey,
-        current.rootId,
-        if (current.documentId != null) current.documentId,
-      ],
-    );
-    if (changed != 1) throw StateError('Operazione download cambiata');
+    await database.transaction((txn) async {
+      if (await _loadSource(txn, current) == null) {
+        throw StateError('Identità della sorgente non disponibile');
+      }
+      final changed = await txn.update(
+        'download_publications',
+        {'phase': nextPhase, 'document_id': nextDocument},
+        where:
+            'pair_id = ? AND path = ? AND operation_id = ? AND phase = ? '
+            'AND stage_key = ? AND root_id = ? AND '
+            '${current.documentId == null ? 'document_id IS NULL' : 'document_id = ?'}',
+        whereArgs: [
+          current.pairId,
+          current.path,
+          current.operationId,
+          current.phase,
+          current.stageKey,
+          current.rootId,
+          if (current.documentId != null) current.documentId,
+        ],
+      );
+      if (changed != 1) throw StateError('Operazione download cambiata');
+    });
   }
 
   /// Call only after both endpoints and the published identity were verified.
