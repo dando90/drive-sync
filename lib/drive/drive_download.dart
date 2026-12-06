@@ -55,8 +55,14 @@ class DriveDownload {
       }),
     );
     request.headers.addAll(await headers());
+    // Authentication can take time and the policy may change while waiting.
+    if (!networkPermitted()) throw StateError('Rete non consentita');
     if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
     final response = await client.send(request);
+    if (!networkPermitted()) {
+      await response.stream.listen(null).cancel();
+      throw StateError('Rete non consentita');
+    }
     if (offset > 0) {
       final range = response.headers['content-range'];
       final match = range == null
@@ -64,12 +70,14 @@ class DriveDownload {
           : RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(range);
       if (response.statusCode != 206 ||
           match == null ||
-          int.parse(match[1]!) != offset ||
-          int.parse(match[2]!) != expectedSize - 1 ||
-          int.parse(match[3]!) != expectedSize) {
+          int.tryParse(match[1]!) != offset ||
+          int.tryParse(match[2]!) != expectedSize - 1 ||
+          int.tryParse(match[3]!) != expectedSize) {
+        await response.stream.listen(null).cancel();
         throw StateError('Risposta ripresa download non valida');
       }
     } else if (response.statusCode != 200) {
+      await response.stream.listen(null).cancel();
       throw StateError('Download Drive fallito (HTTP ${response.statusCode})');
     }
     var received = offset;

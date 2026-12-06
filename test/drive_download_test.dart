@@ -25,6 +25,61 @@ class MemoryStage implements DownloadStage {
 
 void main() {
   test(
+    'does not send a request if network changes while obtaining headers',
+    () async {
+      final stage = MemoryStage([]);
+      var allowed = true;
+      var sent = false;
+      final client = MockClient((_) async {
+        sent = true;
+        return http.Response.bytes([1], 200);
+      });
+      await expectLater(
+        DriveDownload(
+          client: client,
+          headers: () async {
+            allowed = false;
+            return {};
+          },
+        ).download(
+          fileId: 'id',
+          expectedSize: 1,
+          sha256: 'a' * 64,
+          stage: stage,
+          networkPermitted: () => allowed,
+          verifyRemote: () async {},
+        ),
+        throwsStateError,
+      );
+      expect(sent, isFalse);
+      expect(stage.bytes, isEmpty);
+      expect(stage.committed, isFalse);
+    },
+  );
+
+  test('discards the response if network changes while sending', () async {
+    final stage = MemoryStage([]);
+    var allowed = true;
+    final client = MockClient((_) async {
+      allowed = false;
+      return http.Response.bytes([1], 200);
+    });
+    await expectLater(
+      DriveDownload(client: client, headers: () async => {}).download(
+        fileId: 'id',
+        expectedSize: 1,
+        sha256: 'a' * 64,
+        stage: stage,
+        networkPermitted: () => allowed,
+        verifyRemote: () async {},
+      ),
+      throwsStateError,
+    );
+    expect(stage.bytes, isEmpty);
+    expect(stage.committed, isFalse);
+  });
+
+  test(
     'resumes from validated server range and commits after complete stream',
     () async {
       final stage = MemoryStage([1, 2]);
