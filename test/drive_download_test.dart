@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drivesync/drive/drive_download.dart';
+import 'package:drivesync/sync/network_gate.dart';
+import 'package:drivesync/sync/policy_http_client.dart';
+import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -23,7 +27,58 @@ class MemoryStage implements DownloadStage {
   }
 }
 
+class AbortWaitingClient extends http.BaseClient {
+  final started = Completer<void>();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    started.complete();
+    await (request as http.Abortable).abortTrigger;
+    throw http.RequestAbortedException(request.url);
+  }
+}
+
 void main() {
+  test(
+    'policy client aborts an in-flight download on a forbidden network',
+    () async {
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final inner = AbortWaitingClient();
+      final client = PolicyHttpClient(
+        inner,
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      final stage = MemoryStage([]);
+      events.add(NetworkKind.wifi);
+      try {
+        final download = DriveDownload(client: client, headers: () async => {})
+            .download(
+              fileId: 'id',
+              expectedSize: 1,
+              sha256: 'a' * 64,
+              stage: stage,
+              networkPermitted: () => gate.allows(NetworkPolicy.wifiOnly, null),
+              verifyRemote: () async {},
+            );
+        final assertion = expectLater(
+          download,
+          throwsA(isA<http.RequestAbortedException>()),
+        );
+        await inner.started.future.timeout(const Duration(seconds: 10));
+        events.add(NetworkKind.mobile);
+        await assertion.timeout(const Duration(seconds: 10));
+        expect(stage.bytes, isEmpty);
+        expect(stage.committed, isFalse);
+      } finally {
+        client.close();
+        await gate.dispose();
+        await events.close();
+      }
+    },
+  );
   test(
     'does not send a request if network changes while obtaining headers',
     () async {
