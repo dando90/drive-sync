@@ -151,6 +151,31 @@ void main() {
     expect(await source.read(1, 2), [2, 3]);
     await expectLater(source.read(2, 2), throwsRangeError);
   });
+  test('incomplete native read never returns bytes for upload', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => throw PlatformException(
+        code: 'read_failed',
+        message: 'metadati incompleti',
+      ),
+    );
+    final file = AndroidScannedFile(
+      path: 'a',
+      uri: 'content://test/document/a',
+      size: 3,
+      version: FileVersion(
+        fingerprint: 'a' * 64,
+        modifiedAt: DateTime.fromMillisecondsSinceEpoch(
+          1700000000000,
+          isUtc: true,
+        ),
+      ),
+    );
+    await expectLater(
+      AndroidUploadSource(file, channel: channel).read(0, 3),
+      throwsA(isA<PlatformException>()),
+    );
+  });
   test('requests and verifies an exact nested path', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'scanRelativeFile');

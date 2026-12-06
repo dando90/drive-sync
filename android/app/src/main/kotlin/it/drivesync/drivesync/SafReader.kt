@@ -33,14 +33,25 @@ class SafReader(private val resolver: ContentResolver) {
     }
 
     private fun checkMetadata(uri: Uri, size: Long, modified: Long) {
-        val columns = arrayOf(DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_FLAGS)
         val cursor = resolver.query(uri, columns, null, null, null)
             ?: throw IllegalStateException("Impossibile leggere i metadati")
         cursor.use { row ->
+            check(!row.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) &&
+                !row.extras.containsKey(DocumentsContract.EXTRA_ERROR)) { "Metadati incompleti" }
             check(row.moveToFirst()) { "File non trovato" }
             val sizeColumn = row.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
             val timeColumn = row.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            check(sizeColumn >= 0 && timeColumn >= 0 && !row.isNull(sizeColumn) && !row.isNull(timeColumn) && row.getLong(sizeColumn) == size && row.getLong(timeColumn) == modified) { "File modificato durante il trasferimento" }
+            val flagsColumn = row.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+            check(sizeColumn >= 0 && timeColumn >= 0 && flagsColumn >= 0 &&
+                !row.isNull(sizeColumn) && !row.isNull(timeColumn) && !row.isNull(flagsColumn) &&
+                row.getLong(sizeColumn) == size && row.getLong(timeColumn) == modified) { "File modificato durante il trasferimento" }
+            val flags = row.getInt(flagsColumn)
+            check(flags and (DocumentsContract.Document.FLAG_PARTIAL or DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT) == 0) { "Documento non disponibile completamente" }
+            check(!row.moveToNext()) { "Metadati ambigui" }
+            check(!row.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) &&
+                !row.extras.containsKey(DocumentsContract.EXTRA_ERROR)) { "Metadati incompleti" }
         }
     }
 }

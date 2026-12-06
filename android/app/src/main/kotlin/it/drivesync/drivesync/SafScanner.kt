@@ -45,7 +45,8 @@ class SafScanner(private val resolver: ContentResolver) {
                     val path = directory.prefix + name
                     if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
-                    val flags = if (flagsIndex >= 0 && !rows.isNull(flagsIndex)) rows.getInt(flagsIndex) else 0
+                    check(flagsIndex >= 0 && !rows.isNull(flagsIndex)) { "Metadati documento incompleti: $path" }
+                    val flags = rows.getInt(flagsIndex)
                     check(flags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Documento parziale: $path" }
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         check(targetFile == null || path != targetFile) { "Il percorso è una cartella" }
@@ -70,11 +71,19 @@ class SafScanner(private val resolver: ContentResolver) {
                         }
                     } ?: throw IllegalStateException("Impossibile leggere: $path")
                     check(byteCount == expectedSize) { "File modificato durante la lettura: $path" }
-                    val verifyColumns = arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE)
+                    val verifyColumns = arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                        DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_FLAGS)
                     val verify = resolver.query(fileUri, verifyColumns, null, null, null)
                         ?: throw IllegalStateException("Impossibile rileggere metadati: $path")
                     verify.use { current ->
+                        current.requireComplete()
                         check(current.moveToFirst() && current.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED) == expectedTime && current.requiredLong(DocumentsContract.Document.COLUMN_SIZE) == expectedSize) { "File modificato durante la scansione: $path" }
+                        val currentFlagsIndex = current.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                        check(currentFlagsIndex >= 0 && !current.isNull(currentFlagsIndex)) { "Metadati documento incompleti: $path" }
+                        check(current.getInt(currentFlagsIndex) and
+                            (DocumentsContract.Document.FLAG_PARTIAL or DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT) == 0) { "Documento non disponibile completamente: $path" }
+                        check(!current.moveToNext()) { "Metadati documento ambigui: $path" }
+                        current.requireComplete()
                     }
                     val hash = digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
                     result.add(mapOf("type" to "file", "path" to path, "uri" to fileUri.toString(), "size" to expectedSize, "sha256" to hash, "modifiedMillis" to expectedTime))
