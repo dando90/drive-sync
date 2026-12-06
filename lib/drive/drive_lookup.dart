@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'drive_inventory.dart';
+import 'drive_list_page.dart';
 
 class DriveNameMatch {
   const DriveNameMatch({required this.id, required this.mimeType});
@@ -73,7 +74,7 @@ class DriveLookup {
       _checkNetwork();
       final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
         'q': "'$parentId' in parents and name = '$escaped' and trashed = false",
-        'fields': 'nextPageToken,files(id,name,mimeType)',
+        'fields': 'nextPageToken,incompleteSearch,files(id,name,mimeType)',
         'pageSize': '1000',
         if (token != null) 'pageToken': token,
       });
@@ -85,6 +86,7 @@ class DriveLookup {
       if (data is! Map<String, dynamic> || data['files'] is! List) {
         throw const FormatException('Risposta Drive non valida');
       }
+      requireCompleteDriveSearch(data);
       for (final item in data['files'] as List) {
         if (item is! Map<String, dynamic> ||
             item['id'] is! String ||

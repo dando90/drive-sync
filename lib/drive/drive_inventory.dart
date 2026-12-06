@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'drive_list_page.dart';
+
 class DriveBinaryFile {
   const DriveBinaryFile({
     required this.id,
@@ -62,7 +64,7 @@ class DriveInventory {
         final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
           'q': "'$escaped' in parents and trashed = false",
           'fields':
-              'nextPageToken,files(id,name,mimeType,modifiedTime,size,sha256Checksum)',
+              'nextPageToken,incompleteSearch,files(id,name,mimeType,modifiedTime,size,sha256Checksum)',
           'pageSize': '1000',
           if (token != null) 'pageToken': token,
         });
@@ -76,6 +78,7 @@ class DriveInventory {
         if (data is! Map<String, dynamic> || data['files'] is! List) {
           throw const FormatException('Risposta Drive non valida');
         }
+        requireCompleteDriveSearch(data);
         for (final value in data['files'] as List) {
           if (value is! Map<String, dynamic> ||
               value['id'] is! String ||

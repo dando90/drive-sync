@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'drive_list_page.dart';
+
 class DriveFolder {
   const DriveFolder({required this.id, required this.name});
   final String id;
@@ -22,26 +24,37 @@ class DriveFolderBrowser {
     final safeParent = parentId.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
     do {
       final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': "'$safeParent' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
-        'fields': 'nextPageToken,files(id,name)',
+        'q':
+            "'$safeParent' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        'fields': 'nextPageToken,incompleteSearch,files(id,name)',
         'pageSize': '1000',
         if (token != null) 'pageToken': token,
       });
       final response = await client.get(uri, headers: await headers());
       if (response.statusCode != 200) {
-        throw StateError('Impossibile elencare Drive (HTTP ${response.statusCode})');
+        throw StateError(
+          'Impossibile elencare Drive (HTTP ${response.statusCode})',
+        );
       }
       final json = jsonDecode(response.body) as Map<String, dynamic>;
+      requireCompleteDriveSearch(json);
       final files = json['files'];
-      if (files is! List) throw const FormatException('Risposta Drive non valida');
+      if (files is! List) {
+        throw const FormatException('Risposta Drive non valida');
+      }
       for (final item in files) {
-        if (item is! Map<String, dynamic> || item['id'] is! String || item['name'] is! String) {
+        if (item is! Map<String, dynamic> ||
+            item['id'] is! String ||
+            item['name'] is! String) {
           throw const FormatException('Cartella Drive non valida');
         }
-        result.add(DriveFolder(id: item['id'] as String, name: item['name'] as String));
+        result.add(
+          DriveFolder(id: item['id'] as String, name: item['name'] as String),
+        );
       }
       final next = json['nextPageToken'];
-      if (next != null && (next is! String || next.isEmpty || !seenTokens.add(next))) {
+      if (next != null &&
+          (next is! String || next.isEmpty || !seenTokens.add(next))) {
         throw const FormatException('Paginazione Drive non valida');
       }
       token = next as String?;
