@@ -11,8 +11,8 @@ class SyncReport {
 /// Callers must prevent concurrent runs for the same folder pair.
 class SyncEngine {
   SyncEngine({required this.local, required this.cloud, required this.history});
-  final FileStore local;
-  final FileStore cloud;
+  final ConditionalFileStore local;
+  final ConditionalFileStore cloud;
   final SyncHistory history;
   final SyncPlanner _planner = const SyncPlanner();
 
@@ -70,13 +70,21 @@ class SyncEngine {
       }
       switch (action) {
         case SyncAction.upload:
-          await cloud.write(path, local.read(path));
+          await cloud.writeIfUnchanged(
+            path,
+            cloudVersion,
+            local.readIfUnchanged(path, localVersion!),
+          );
         case SyncAction.download:
-          await local.write(path, cloud.read(path));
+          await local.writeIfUnchanged(
+            path,
+            localVersion,
+            cloud.readIfUnchanged(path, cloudVersion!),
+          );
         case SyncAction.deleteLocal:
-          await local.delete(path);
+          await local.deleteIfUnchanged(path, localVersion!);
         case SyncAction.deleteCloud:
-          await cloud.delete(path);
+          await cloud.deleteIfUnchanged(path, cloudVersion!);
         case SyncAction.conflict:
         case SyncAction.none:
           break;

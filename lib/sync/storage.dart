@@ -26,6 +26,21 @@ abstract interface class FileStore {
   Future<void> delete(String path);
 }
 
+/// A store able to enforce version preconditions at the actual mutation.
+/// Implementations must reject a changed or ambiguous target without modifying
+/// it; null means that the target must still be absent. Reads must return the
+/// expected immutable content or fail without allowing a partial write to be
+/// committed. A preflight scan alone does not satisfy this contract.
+abstract interface class ConditionalFileStore implements FileStore {
+  Stream<Uint8List> readIfUnchanged(String path, FileVersion expected);
+  Future<void> writeIfUnchanged(
+    String path,
+    FileVersion? expected,
+    Stream<Uint8List> bytes,
+  );
+  Future<void> deleteIfUnchanged(String path, FileVersion expected);
+}
+
 /// Persist only successful, verified results; a partial scan is not a baseline.
 abstract interface class SyncHistory {
   Future<Map<String, PreviousVersions>> load(String pairId);

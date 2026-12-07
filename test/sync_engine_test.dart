@@ -6,7 +6,7 @@ import 'package:drivesync/sync/sync_engine.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class MemoryStore implements FileStore {
+class MemoryStore implements ConditionalFileStore {
   final Map<String, String> files = {};
   final Map<String, DateTime> modified = {};
   int scans = 0;
@@ -14,6 +14,45 @@ class MemoryStore implements FileStore {
   bool failWrite = false;
   void Function()? afterWrite;
   void Function()? afterDelete;
+  void Function()? beforeConditionalWrite;
+  void Function()? beforeConditionalDelete;
+
+  bool _matches(String path, FileVersion? expected) {
+    final actual = files[path];
+    if (expected == null) return actual == null;
+    return actual == expected.fingerprint &&
+        (modified[path] ?? DateTime.utc(2024)).isAtSameMomentAs(
+          expected.modifiedAt,
+        );
+  }
+
+  @override
+  Stream<Uint8List> readIfUnchanged(String path, FileVersion expected) async* {
+    if (!_matches(path, expected)) throw StateError('Sorgente cambiata');
+    yield Uint8List.fromList(utf8.encode(files[path]!));
+  }
+
+  @override
+  Future<void> writeIfUnchanged(
+    String path,
+    FileVersion? expected,
+    Stream<Uint8List> bytes,
+  ) async {
+    if (failWrite) throw StateError('injected failure');
+    final chunks = await bytes.toList();
+    beforeConditionalWrite?.call();
+    if (!_matches(path, expected)) throw StateError('Destinazione cambiata');
+    files[path] = utf8.decode(chunks.expand((chunk) => chunk).toList());
+    afterWrite?.call();
+  }
+
+  @override
+  Future<void> deleteIfUnchanged(String path, FileVersion expected) async {
+    beforeConditionalDelete?.call();
+    if (!_matches(path, expected)) throw StateError('Destinazione cambiata');
+    files.remove(path);
+    afterDelete?.call();
+  }
 
   @override
   Future<List<StoredFile>> scan() async {
@@ -77,6 +116,46 @@ void main() {
     history = MemoryHistory();
     engine = SyncEngine(local: local, cloud: cloud, history: history);
   });
+
+  test('preserves a destination created after the last scan', () async {
+    local.files['a'] = 'source';
+    cloud.beforeConditionalWrite = () => cloud.files['a'] = 'concurrent';
+    await expectLater(
+      engine.run(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      ),
+      throwsStateError,
+    );
+    expect(cloud.files['a'], 'concurrent');
+    expect(history.histories['1'], isNull);
+  });
+
+  test(
+    'preserves a destination modified after the last scan before deletion',
+    () async {
+      local.files['a'] = 'original';
+      cloud.files['a'] = 'original';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      local.files.clear();
+      cloud.beforeConditionalDelete = () => cloud.files['a'] = 'concurrent';
+      await expectLater(
+        engine.run(
+          pairId: '1',
+          direction: SyncDirection.localToCloud,
+          networkPermitted: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(cloud.files['a'], 'concurrent');
+      expect(history.histories['1']!['a']!.cloud!.fingerprint, 'original');
+    },
+  );
 
   test('syncs nested paths and propagates later deletion', () async {
     local.files['a/b.txt'] = 'hello';
