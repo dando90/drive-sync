@@ -8,6 +8,45 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('prepares a private verified buffer without publishing it', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'drivesync-buffer-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final digest = sha256.convert(utf8.encode('abc')).toString();
+    final identity = DownloadStageIdentity(
+      pairId: 'p',
+      accountId: 'a',
+      remoteId: 'id',
+      fingerprint: digest,
+      size: 3,
+      destinationRoot: 'root',
+      destinationPath: 'file.txt',
+    );
+    var published = false;
+    final buffer = PrivateDownloadStage(
+      directory: directory,
+      identity: identity,
+      publish: (_) async => published = true,
+    );
+    await DriveDownload(
+      client: MockClient((_) async => http.Response.bytes([97, 98, 99], 200)),
+      headers: () async => {},
+    ).downloadToBuffer(
+      fileId: 'id',
+      expectedSize: 3,
+      sha256: digest,
+      buffer: buffer,
+      networkPermitted: () => true,
+      verifyRemote: () async {},
+    );
+    expect(published, isFalse);
+    expect(await buffer.withVerifiedFile((file) => file.readAsString()), 'abc');
+    expect(await buffer.length(), 3);
+    await buffer.withVerifiedFile((file) => file.writeAsString('bad'));
+    await expectLater(buffer.withVerifiedFile((_) async {}), throwsStateError);
+    expect(published, isFalse);
+  });
   test(
     'recovers interrupted download after stage reopening and verifies before publish',
     () async {

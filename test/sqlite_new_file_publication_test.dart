@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:drivesync/drive/drive_download.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_download_recovery.dart';
@@ -10,6 +11,8 @@ import 'package:drivesync/ports/new_file_destination.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:drivesync/sync/recover_published_download.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'new_file_upload_test.dart' show MemoryGuard;
 
@@ -131,6 +134,72 @@ void main() {
     permitted: () => allowed,
     verifyRemote: () async {
       if (remoteChanged) throw StateError('remote changed');
+    },
+  );
+
+  test(
+    'resumes download and publication using the same private buffer and journal',
+    () async {
+      final identity = DownloadStageIdentity(
+        pairId: 'pair',
+        accountId: 'account',
+        remoteId: 'remote',
+        fingerprint: digest,
+        size: 3,
+        destinationRoot: 'root',
+        destinationPath: 'file.txt',
+      );
+      PrivateDownloadStage buffer() =>
+          PrivateDownloadStage(directory: dir, identity: identity);
+      Future<void> download(http.Client client) =>
+          DriveDownload(
+            client: client,
+            headers: () async => {},
+          ).downloadToBuffer(
+            fileId: 'remote',
+            expectedSize: 3,
+            sha256: digest,
+            buffer: buffer(),
+            networkPermitted: () => true,
+            verifyRemote: () async {},
+          );
+
+      await expectLater(
+        download(MockClient((_) async => http.Response.bytes([97, 98], 200))),
+        throwsStateError,
+      );
+      expect(await buffer().length(), 2);
+      await download(
+        MockClient((request) async {
+          expect(request.headers['range'], 'bytes=2-');
+          return http.Response.bytes(
+            [99],
+            206,
+            headers: {'content-range': 'bytes 2-2/3'},
+          );
+        }),
+      );
+      Future<void> publishBuffer() => buffer().withVerifiedFile(
+        (file) => publisher.publish(
+          pairId: 'pair',
+          path: 'file.txt',
+          accountId: 'account',
+          verifiedSource: file,
+          permitted: () => true,
+          verifyRemote: () async {},
+        ),
+      );
+      destination.interruptAppend = true;
+      await expectLater(publishBuffer(), throwsStateError);
+      expect(destination.bytes, [97]);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'created');
+      destination.interruptAppend = false;
+      await publishBuffer();
+      expect(destination.bytes, [97, 98, 99]);
+      expect(destination.createCalls, 1);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+      expect(await buffer().length(), 3);
     },
   );
 

@@ -125,6 +125,22 @@ void main() {
     await expectLater(stage.append(Uint8List(4)), throwsStateError);
     expect(await stage.length(), 0);
   });
+  test(
+    'a buffer without an atomic publisher cannot commit to a destination',
+    () async {
+      final stage = PrivateDownloadStage(
+        directory: directory,
+        identity: identity(),
+      );
+      await stage.append(bytes);
+      await stage.verifyComplete(length: 3, sha256: digest);
+      await expectLater(
+        stage.verifyAndCommit(length: 3, sha256: digest),
+        throwsStateError,
+      );
+      expect(await stage.length(), 3);
+    },
+  );
   test('verifies and publishes an empty file', () async {
     final emptyHash = sha256.convert([]).toString();
     final emptyIdentity = DownloadStageIdentity(

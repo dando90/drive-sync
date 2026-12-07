@@ -2,11 +2,20 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// A private durable staging file. Implementations must atomically expose the
-/// file only after verifying its length and SHA-256 in [verifyAndCommit].
-abstract interface class DownloadStage {
+/// A durable private download sink. It must not expose partial contents to the
+/// destination; a caller holds the run guard while using it.
+abstract interface class DownloadSink {
   Future<int> length();
   Future<void> append(Uint8List data);
+}
+
+/// A completed private buffer, verified without publishing a destination file.
+abstract interface class DownloadBuffer implements DownloadSink {
+  Future<void> verifyComplete({required int length, required String sha256});
+}
+
+/// A stage whose publisher guarantees atomic conditional publication.
+abstract interface class DownloadStage implements DownloadSink {
   Future<void> verifyAndCommit({required int length, required String sha256});
 }
 
@@ -23,13 +32,54 @@ class DriveDownload {
     required DownloadStage stage,
     required bool Function() networkPermitted,
     required Future<void> Function() verifyRemote,
+  }) => _transfer(
+    fileId: fileId,
+    expectedSize: expectedSize,
+    sha256: sha256,
+    sink: stage,
+    networkPermitted: networkPermitted,
+    verifyRemote: verifyRemote,
+    complete: stage.verifyAndCommit,
+  );
+
+  /// Downloads and validates only the private buffer. Publication and durable
+  /// recovery must be coordinated separately; no destination is touched here.
+  Future<void> downloadToBuffer({
+    required String fileId,
+    required int expectedSize,
+    required String sha256,
+    required DownloadBuffer buffer,
+    required bool Function() networkPermitted,
+    required Future<void> Function() verifyRemote,
+  }) => _transfer(
+    fileId: fileId,
+    expectedSize: expectedSize,
+    sha256: sha256,
+    sink: buffer,
+    networkPermitted: networkPermitted,
+    verifyRemote: verifyRemote,
+    complete: buffer.verifyComplete,
+  );
+
+  Future<void> _transfer({
+    required String fileId,
+    required int expectedSize,
+    required String sha256,
+    required DownloadSink sink,
+    required bool Function() networkPermitted,
+    required Future<void> Function() verifyRemote,
+    required Future<void> Function({
+      required int length,
+      required String sha256,
+    })
+    complete,
   }) async {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(fileId) ||
         expectedSize < 0 ||
         !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(sha256)) {
       throw const FormatException('Metadati download non validi');
     }
-    final offset = await stage.length();
+    final offset = await sink.length();
     if (offset < 0 || offset > expectedSize) {
       throw StateError('File temporaneo non valido');
     }
@@ -37,10 +87,7 @@ class DriveDownload {
       if (!networkPermitted()) throw StateError('Rete non consentita');
       await verifyRemote();
       if (!networkPermitted()) throw StateError('Rete non consentita');
-      await stage.verifyAndCommit(
-        length: expectedSize,
-        sha256: sha256.toLowerCase(),
-      );
+      await complete(length: expectedSize, sha256: sha256.toLowerCase());
     }
 
     if (offset == expectedSize && expectedSize > 0) {
@@ -86,7 +133,7 @@ class DriveDownload {
       if (received + chunk.length > expectedSize) {
         throw StateError('Dimensione download inattesa');
       }
-      await stage.append(Uint8List.fromList(chunk));
+      await sink.append(Uint8List.fromList(chunk));
       received += chunk.length;
     }
     if (received != expectedSize) throw StateError('Download interrotto');

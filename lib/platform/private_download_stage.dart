@@ -59,18 +59,18 @@ class DownloadStageIdentity {
   }
 }
 
-/// Private durable partial file. The supplied publisher must guarantee safe,
-/// conditional publication and recovery; no Android publisher is wired yet.
+/// Private durable partial file. If supplied, the publisher must guarantee
+/// atomic conditional publication and recovery; no Android publisher is wired.
 /// The caller owns a run lock and must retain the stage until history is saved.
-class PrivateDownloadStage implements DownloadStage {
+class PrivateDownloadStage implements DownloadStage, DownloadBuffer {
   PrivateDownloadStage({
     required Directory directory,
     required this.identity,
-    required this.publish,
+    this.publish,
   }) : _file = File(path.join(directory.path, '${identity.key}.partial'));
   final DownloadStageIdentity identity;
   final File _file;
-  final Future<void> Function(File verifiedFile) publish;
+  final Future<void> Function(File verifiedFile)? publish;
 
   Future<void> _ensureSafeFile() async {
     await _file.parent.create(recursive: true);
@@ -108,6 +108,17 @@ class PrivateDownloadStage implements DownloadStage {
     required int length,
     required String sha256,
   }) async {
+    final publisher = publish;
+    if (publisher == null) throw StateError('Pubblicazione non configurata');
+    await verifyComplete(length: length, sha256: sha256);
+    await publisher(_file);
+  }
+
+  @override
+  Future<void> verifyComplete({
+    required int length,
+    required String sha256,
+  }) async {
     if (length != identity.size || sha256 != identity.fingerprint) {
       throw StateError('Identità download non corrispondente');
     }
@@ -124,7 +135,13 @@ class PrivateDownloadStage implements DownloadStage {
         after.modified != before.modified) {
       throw StateError('Verifica download non riuscita');
     }
-    await publish(_file);
+  }
+
+  /// Only for a caller holding the run guard. The operation must retain the
+  /// buffer through durable reconciliation and must validate its own target.
+  Future<T> withVerifiedFile<T>(Future<T> Function(File file) action) async {
+    await verifyComplete(length: identity.size, sha256: identity.fingerprint);
+    return action(_file);
   }
 
   Future<Digest> sha256Hash(File file) => sha256.bind(file.openRead()).first;
