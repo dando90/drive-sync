@@ -49,6 +49,7 @@ class DriveInventory {
     final unsupported = <String>[];
     final directories = <String>[];
     final visited = <String>{};
+    final seenIds = <String>{};
     final pending = <(String, String)>[(rootId, '')];
     while (pending.isNotEmpty) {
       final (parent, prefix) = pending.removeLast();
@@ -68,7 +69,10 @@ class DriveInventory {
           'pageSize': '1000',
           if (token != null) 'pageToken': token,
         });
-        final response = await client.get(uri, headers: await headers());
+        final requestHeaders = await headers();
+        if (!networkPermitted()) throw StateError('Rete non consentita');
+        final response = await client.get(uri, headers: requestHeaders);
+        if (!networkPermitted()) throw StateError('Rete non consentita');
         if (response.statusCode != 200) {
           throw StateError(
             'Scansione Drive fallita (HTTP ${response.statusCode})',
@@ -98,6 +102,9 @@ class DriveInventory {
             throw const FormatException(
               'Nome o identificativo Drive non valido',
             );
+          }
+          if (!seenIds.add(id)) {
+            throw StateError('Elemento Drive ripetuto nella scansione');
           }
           if (!names.add(name)) {
             throw StateError(

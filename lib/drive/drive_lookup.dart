@@ -26,6 +26,15 @@ class DriveLookup {
     if (!networkPermitted()) throw StateError('Rete non consentita');
   }
 
+  Future<http.Response> _get(Uri uri) async {
+    _checkNetwork();
+    final requestHeaders = await headers();
+    _checkNetwork();
+    final response = await client.get(uri, headers: requestHeaders);
+    _checkNetwork();
+    return response;
+  }
+
   String _id(String id) {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
       throw const FormatException('ID Drive non valido');
@@ -42,7 +51,7 @@ class DriveLookup {
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files/root', {
       'fields': 'id',
     });
-    final response = await client.get(uri, headers: await headers());
+    final response = await _get(uri);
     _checkNetwork();
     if (response.statusCode != 200) {
       throw StateError(
@@ -78,7 +87,7 @@ class DriveLookup {
         'pageSize': '1000',
         if (token != null) 'pageToken': token,
       });
-      final response = await client.get(uri, headers: await headers());
+      final response = await _get(uri);
       if (response.statusCode != 200) {
         throw StateError('Ricerca Drive fallita (HTTP ${response.statusCode})');
       }
@@ -125,7 +134,7 @@ class DriveLookup {
       'fields':
           'id,name,mimeType,parents,size,modifiedTime,sha256Checksum,trashed',
     });
-    final response = await client.get(uri, headers: await headers());
+    final response = await _get(uri);
     if (response.statusCode != 200) {
       throw StateError(
         'Verifica file Drive fallita (HTTP ${response.statusCode})',
@@ -173,7 +182,7 @@ class DriveLookup {
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files/$folderId', {
       'fields': 'id,name,mimeType,parents,trashed',
     });
-    final response = await client.get(uri, headers: await headers());
+    final response = await _get(uri);
     _checkNetwork();
     if (response.statusCode != 200) {
       throw StateError(

@@ -4,6 +4,46 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('rejects the same Drive ID repeated under different names', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"files":[{"id":"same","name":"a","mimeType":"text/plain","modifiedTime":"2025-01-01T00:00:00Z","size":"1"},{"id":"same","name":"b","mimeType":"text/plain","modifiedTime":"2025-01-01T00:00:00Z","size":"1"}]}',
+        200,
+      ),
+    );
+    await expectLater(
+      DriveInventory(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ).scan('root'),
+      throwsStateError,
+    );
+  });
+
+  test(
+    'does not send a scan request if policy changes during authentication',
+    () async {
+      var allowed = true;
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return http.Response('{"files":[]}', 200);
+      });
+      await expectLater(
+        DriveInventory(
+          client: client,
+          headers: () async {
+            allowed = false;
+            return {};
+          },
+          networkPermitted: () => allowed,
+        ).scan('root'),
+        throwsStateError,
+      );
+      expect(calls, 0);
+    },
+  );
   test('scans nested files and reports native Google documents', () async {
     final client = MockClient((request) async {
       final query = request.url.queryParameters['q']!;
@@ -88,7 +128,11 @@ void main() {
       return http.Response('{"files":[]}', 200);
     });
     await expectLater(
-      DriveInventory(client: client, headers: () async => {}, networkPermitted: () => allowed).scan('root'),
+      DriveInventory(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => allowed,
+      ).scan('root'),
       throwsStateError,
     );
   });

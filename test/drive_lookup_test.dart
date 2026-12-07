@@ -4,6 +4,26 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'does not send a lookup if policy changes during authentication',
+    () async {
+      var allowed = true;
+      var calls = 0;
+      final lookup = DriveLookup(
+        client: MockClient((_) async {
+          calls++;
+          return http.Response('{"files":[]}', 200);
+        }),
+        headers: () async {
+          allowed = false;
+          return {};
+        },
+        networkPermitted: () => allowed,
+      );
+      await expectLater(lookup.findByName('root', 'file'), throwsStateError);
+      expect(calls, 0);
+    },
+  );
   test('resolves the account-relative root alias to a concrete ID', () async {
     final client = MockClient((request) async {
       expect(request.url.path, '/drive/v3/files/root');
