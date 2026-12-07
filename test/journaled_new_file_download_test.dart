@@ -1,0 +1,207 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:drivesync/drive/drive_download.dart';
+import 'package:drivesync/platform/journaled_new_file_download.dart';
+import 'package:drivesync/platform/private_download_stage.dart';
+import 'package:drivesync/platform/sqlite_download_journal.dart';
+import 'package:drivesync/platform/sqlite_sync_history.dart';
+import 'package:drivesync/ports/new_file_destination.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'new_file_upload_test.dart' show MemoryGuard;
+import 'sqlite_new_file_publication_test.dart' show SimulatedDestination;
+
+class NetworkChangingDestination extends SimulatedDestination {
+  bool allowed = true;
+  @override
+  Future<DestinationFile?> inspect(String root, String path) async {
+    allowed = false;
+    return super.inspect(root, path);
+  }
+}
+
+void main() {
+  sqfliteFfiInit();
+  late Database db;
+  late Directory directory;
+  late SqliteDownloadJournal journal;
+  late SimulatedDestination destination;
+  late PrivateDownloadStage buffer;
+  late DownloadPublication intent;
+  late DownloadPublicationSource source;
+  late MemoryGuard guard;
+  setUp(() async {
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await SqliteSyncHistory.createSchema(db);
+    journal = SqliteDownloadJournal(db);
+    directory = await Directory.systemTemp.createTemp('journaled-download-');
+    destination = SimulatedDestination();
+    guard = MemoryGuard();
+    final digest = sha256.convert([97, 98, 99]).toString();
+    final identity = DownloadStageIdentity(
+      pairId: 'pair',
+      accountId: 'account',
+      remoteId: 'remote',
+      fingerprint: digest,
+      size: 3,
+      destinationRoot: 'root',
+      destinationPath: 'file.txt',
+    );
+    buffer = PrivateDownloadStage(directory: directory, identity: identity);
+    intent = DownloadPublication(
+      pairId: 'pair',
+      path: 'file.txt',
+      operationId: 'b' * 32,
+      stageKey: identity.key,
+      rootId: 'root',
+      phase: 'prepared',
+    );
+    source = DownloadPublicationSource(
+      accountId: 'account',
+      sourceId: 'remote',
+      sourceRoot: 'remote-root',
+      sourceParent: 'parent',
+      fingerprint: digest,
+      size: 3,
+      modifiedAt: DateTime.utc(2025),
+    );
+  });
+  tearDown(() async {
+    await db.close();
+    await directory.delete(recursive: true);
+  });
+
+  Future<void> run(
+    http.Client client, {
+    Future<void> Function()? verify,
+    bool Function()? allowed,
+  }) =>
+      JournaledNewFileDownload(
+        guard: guard,
+        journal: journal,
+        destination: destination,
+        downloader: DriveDownload(client: client, headers: () async => {}),
+      ).run(
+        intent: intent,
+        source: source,
+        currentAccountId: 'account',
+        buffer: buffer,
+        permitted: allowed ?? () => true,
+        verifyRemote: verify ?? () async {},
+      );
+
+  test(
+    'recovers interrupted download and append before recording history',
+    () async {
+      await expectLater(
+        run(MockClient((_) async => http.Response.bytes([97, 98], 200))),
+        throwsStateError,
+      );
+      expect(await buffer.length(), 2);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'prepared');
+      destination.interruptAppend = true;
+      await expectLater(
+        run(
+          MockClient((request) async {
+            expect(request.headers['range'], 'bytes=2-');
+            return http.Response.bytes(
+              [99],
+              206,
+              headers: {'content-range': 'bytes 2-2/3'},
+            );
+          }),
+        ),
+        throwsStateError,
+      );
+      expect(destination.bytes, [97]);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'created');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+      destination.interruptAppend = false;
+      await run(
+        MockClient((_) async => throw StateError('unexpected network request')),
+      );
+      expect(destination.bytes, [97, 98, 99]);
+      expect(destination.createCalls, 1);
+      expect(await journal.load('pair', 'file.txt'), isNull);
+      expect(
+        (await SqliteSyncHistory(
+          db,
+        ).load('pair'))['file.txt']!.local!.fingerprint,
+        source.fingerprint,
+      );
+      expect(await buffer.length(), 3);
+    },
+  );
+
+  test(
+    'network loss during destination inspection prevents remote verification',
+    () async {
+      final target = NetworkChangingDestination();
+      destination = target;
+      var checks = 0;
+      await expectLater(
+        run(
+          MockClient((_) async => throw StateError('unexpected')),
+          allowed: () => target.allowed,
+          verify: () async {
+            checks++;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(checks, 0);
+      expect(await journal.load('pair', 'file.txt'), isNull);
+    },
+  );
+
+  test('existing destination is preserved and no intent is created', () async {
+    destination.bytes = [42];
+    await expectLater(
+      run(MockClient((_) async => throw StateError('unexpected'))),
+      throwsStateError,
+    );
+    expect(destination.bytes, [42]);
+    expect(await journal.load('pair', 'file.txt'), isNull);
+  });
+
+  test(
+    'lost creation response never causes automatic second creation',
+    () async {
+      destination.loseCreateResponse = true;
+      final client = MockClient(
+        (_) async => http.Response.bytes([97, 98, 99], 200),
+      );
+      await expectLater(run(client), throwsStateError);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'creating');
+      destination.loseCreateResponse = false;
+      await expectLater(run(client), throwsStateError);
+      expect(destination.createCalls, 1);
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+    },
+  );
+
+  test(
+    'a destination changed during final remote check is not recorded',
+    () async {
+      await expectLater(
+        run(
+          MockClient((_) async => http.Response.bytes([97, 98, 99], 200)),
+          verify: () async {
+            if ((await journal.load('pair', 'file.txt'))?.phase ==
+                'published') {
+              destination.bytes = [42];
+            }
+          },
+        ),
+        throwsStateError,
+      );
+      expect(destination.bytes, [42]);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+    },
+  );
+}

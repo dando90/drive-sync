@@ -1,0 +1,172 @@
+import '../drive/drive_download.dart';
+import '../ports/new_file_destination.dart';
+import '../sync/run_guard.dart';
+import '../sync/sync_planner.dart';
+import 'private_download_stage.dart';
+import 'sqlite_download_journal.dart';
+import 'sqlite_new_file_publication.dart';
+import 'sqlite_sync_history.dart';
+
+/// Experimental direct publication. The destination must implement exclusive
+/// creation and prefix-verified append; the final name may be visible while
+/// incomplete. This is not connected to Android or the user interface.
+class JournaledNewFileDownload {
+  JournaledNewFileDownload({
+    required this.guard,
+    required this.journal,
+    required this.destination,
+    required this.downloader,
+  });
+
+  final SyncRunGuard guard;
+  final SqliteDownloadJournal journal;
+  final NewFileDestination destination;
+  final DriveDownload downloader;
+
+  /// [verifyRemote] must verify account, full parent path, unique name, file
+  /// identity and source version; it must throw on incomplete information.
+  /// The caller must expose incomplete files and recovery state explicitly.
+  Future<void> run({
+    required DownloadPublication intent,
+    required DownloadPublicationSource source,
+    required String currentAccountId,
+    required PrivateDownloadStage buffer,
+    required bool Function() permitted,
+    required Future<void> Function() verifyRemote,
+  }) async {
+    void check() {
+      if (!permitted()) throw StateError('Trasferimento non consentito');
+    }
+
+    final identity = buffer.identity;
+    if (intent.phase != 'prepared' ||
+        intent.documentId != null ||
+        source.accountId.isEmpty ||
+        source.accountId != currentAccountId ||
+        identity.key != intent.stageKey ||
+        identity.pairId != intent.pairId ||
+        identity.destinationRoot != intent.rootId ||
+        identity.destinationPath != intent.path ||
+        identity.accountId != source.accountId ||
+        identity.remoteId != source.sourceId ||
+        identity.size != source.size ||
+        identity.fingerprint != source.fingerprint) {
+      throw StateError('Identità download non valida');
+    }
+    check();
+    final lease = await guard.tryAcquire(intent.pairId);
+    if (lease == null) {
+      throw StateError('Un’altra sincronizzazione è già attiva');
+    }
+    try {
+      check();
+      var pending = await journal.load(intent.pairId, intent.path);
+      if (pending == null) {
+        if ((await SqliteSyncHistory(
+          journal.database,
+        ).load(intent.pairId)).containsKey(intent.path)) {
+          throw StateError('File già presente nello storico');
+        }
+        if (await destination.inspect(intent.rootId, intent.path) != null) {
+          throw StateError('Esiste già un elemento locale con questo nome');
+        }
+        check();
+        await verifyRemote();
+        check();
+        await journal.prepareRecoverable(intent, source);
+        pending = await journal.load(intent.pairId, intent.path);
+      }
+      if (pending == null ||
+          pending.operationId != intent.operationId ||
+          pending.stageKey != intent.stageKey ||
+          pending.rootId != intent.rootId) {
+        throw StateError('Operazione download cambiata');
+      }
+      final saved = await journal.loadSource(pending);
+      if (saved == null ||
+          saved.accountId != source.accountId ||
+          saved.sourceId != source.sourceId ||
+          saved.sourceRoot != source.sourceRoot ||
+          saved.sourceParent != source.sourceParent ||
+          saved.fingerprint != source.fingerprint ||
+          saved.size != source.size ||
+          !saved.modifiedAt.isAtSameMomentAs(source.modifiedAt)) {
+        throw StateError('Sorgente download cambiata');
+      }
+      if (pending.phase == 'creating') {
+        throw StateError(
+          'Creazione locale incerta: recupero manuale necessario',
+        );
+      }
+      check();
+      await verifyRemote();
+      check();
+      await downloader.downloadToBuffer(
+        fileId: source.sourceId,
+        expectedSize: source.size,
+        sha256: source.fingerprint,
+        buffer: buffer,
+        networkPermitted: permitted,
+        verifyRemote: verifyRemote,
+      );
+      check();
+      await buffer.withVerifiedFile(
+        (file) =>
+            SqliteNewFilePublication(
+              journal: journal,
+              destination: destination,
+            ).publish(
+              pairId: intent.pairId,
+              path: intent.path,
+              accountId: source.accountId,
+              verifiedSource: file,
+              permitted: permitted,
+              verifyRemote: verifyRemote,
+            ),
+      );
+      check();
+      final current = await journal.load(intent.pairId, intent.path);
+      if (current == null ||
+          current.phase != 'published' ||
+          current.operationId != intent.operationId) {
+        throw StateError('Pubblicazione non verificata');
+      }
+      final local = await destination.inspect(intent.rootId, intent.path);
+      if (local == null ||
+          local.id != current.documentId ||
+          local.root != intent.rootId ||
+          local.path != intent.path ||
+          local.size != source.size ||
+          local.version.fingerprint != source.fingerprint) {
+        throw StateError('File locale non verificato');
+      }
+      check();
+      await verifyRemote();
+      check();
+      final finalLocal = await destination.inspect(intent.rootId, intent.path);
+      if (finalLocal == null ||
+          finalLocal.id != local.id ||
+          finalLocal.root != local.root ||
+          finalLocal.path != local.path ||
+          finalLocal.size != local.size ||
+          finalLocal.version.fingerprint != local.version.fingerprint ||
+          !finalLocal.version.modifiedAt.isAtSameMomentAs(
+            local.version.modifiedAt,
+          )) {
+        throw StateError('File locale modificato durante la verifica');
+      }
+      check();
+      await journal.complete(
+        current: current,
+        local: finalLocal.version,
+        remote: FileVersion(
+          fingerprint: source.fingerprint,
+          modifiedAt: source.modifiedAt,
+        ),
+      );
+      // The private stage remains until separate, explicit cleanup succeeds.
+    } finally {
+      await lease.release();
+    }
+  }
+}
