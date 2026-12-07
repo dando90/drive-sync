@@ -7,6 +7,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
+class ProbeFolderNotEmpty : IllegalStateException()
+
 /** Debug-only probe on a new disposable file in a user-selected empty folder. */
 class SafAppendWriteProbe(private val context: Context) {
     fun run(tree: Uri, name: String) {
@@ -19,7 +21,8 @@ class SafAppendWriteProbe(private val context: Context) {
             ?: error("Cartella di prova non accessibile")
         cursor.use { rows ->
             check(!rows.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) &&
-                !rows.extras.containsKey(DocumentsContract.EXTRA_ERROR) && !rows.moveToFirst())
+                !rows.extras.containsKey(DocumentsContract.EXTRA_ERROR))
+            if (rows.moveToFirst()) throw ProbeFolderNotEmpty()
         }
 
         val root = context.filesDir.canonicalFile

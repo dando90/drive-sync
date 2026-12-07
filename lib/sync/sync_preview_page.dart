@@ -676,10 +676,20 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (tree == null) return;
       final result = await _services.local.probeDisposableAppend(tree);
       if (mounted) {
+        final explanation = switch (result.issue) {
+          'folder_not_empty' =>
+            'La cartella scelta non è vuota: scegli una cartella vuota dedicata.',
+          'busy' => 'Un’altra operazione è in corso: attendi che termini.',
+          'access' =>
+            'L’accesso alla cartella di prova non è disponibile. Controlla i permessi.',
+          'lock' =>
+            'Non è stato possibile rilasciare il blocco della prova. Chiudi completamente e riapri l’app.',
+          _ => 'Non è stato possibile completare o verificare la prova.',
+        };
         setState(
           () => _probeMessage = result.passed
               ? 'Prova di scrittura e ripresa riuscita. File di prova: ${result.name}. Puoi eliminarlo manualmente. Il download non è ancora abilitato.'
-              : 'Prova di scrittura non riuscita. Potrebbe essere stato creato il file ${result.name} nella cartella scelta: controlla ed eliminalo manualmente se presente.',
+              : '$explanation Potrebbe essere stato creato il file ${result.name} nella cartella scelta: controlla ed eliminalo manualmente se presente.',
         );
       }
     } catch (_) {

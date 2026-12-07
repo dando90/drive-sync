@@ -25,6 +25,30 @@ void main() {
       expect(result.passed, isTrue);
       messenger.setMockMethodCallHandler(
         channel,
+        (_) async => {
+          'name': name,
+          'passed': false,
+          'issue': 'folder_not_empty',
+        },
+      );
+      expect(
+        (await AndroidLocalFolders().probeDisposableAppend(tree)).issue,
+        'folder_not_empty',
+      );
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          'name': name,
+          'passed': false,
+          'issue': 'untrusted raw message',
+        },
+      );
+      await expectLater(
+        AndroidLocalFolders().probeDisposableAppend(tree),
+        throwsStateError,
+      );
+      messenger.setMockMethodCallHandler(
+        channel,
         (_) async => {'name': '../existing', 'passed': true},
       );
       await expectLater(

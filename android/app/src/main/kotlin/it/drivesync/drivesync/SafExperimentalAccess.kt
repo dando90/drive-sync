@@ -20,6 +20,8 @@ object SafExperimentalAccess {
             "Provider non verificato"
         }
         val grant = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
-        check(grant != null && grant.isReadPermission && grant.isWritePermission) { "Permesso non disponibile" }
+        if (grant == null || !grant.isReadPermission || !grant.isWritePermission) {
+            throw SecurityException("Permesso non disponibile")
+        }
     }
 }

@@ -18,14 +18,19 @@ class TestFolders extends Fake implements LocalFolders {
   bool empty = false;
   String? checkedPath;
   String? disposableTree;
+  String? disposableIssue;
   @override
   Future<String?> pickFolder() async => 'content://test/dedicated';
   @override
-  Future<({String name, bool passed})> probeDisposableAppend(
+  Future<({String name, bool passed, String? issue})> probeDisposableAppend(
     String treeUri,
   ) async {
     disposableTree = treeUri;
-    return (name: 'drivesync-prova-test.txt', passed: true);
+    return (
+      name: 'drivesync-prova-test.txt',
+      passed: disposableIssue == null,
+      issue: disposableIssue,
+    );
   }
 
   @override
@@ -148,6 +153,15 @@ void main() {
       expect(find.textContaining('drivesync-prova-test.txt'), findsOneWidget);
       expect(
         find.textContaining('Il download non è ancora abilitato'),
+        findsOneWidget,
+      );
+      folders.disposableIssue = 'folder_not_empty';
+      await tester.tap(find.text('Prova scrittura in cartella di test'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scegli cartella di prova'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('La cartella scelta non è vuota'),
         findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());

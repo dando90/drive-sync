@@ -20,7 +20,7 @@ class AndroidLocalFolders implements LocalFolders {
   final AndroidAppendAccessProbe _appendProbe;
 
   @override
-  Future<({String name, bool passed})> probeDisposableAppend(
+  Future<({String name, bool passed, String? issue})> probeDisposableAppend(
     String treeUri,
   ) async {
     final tree = Uri.tryParse(treeUri);
@@ -34,12 +34,23 @@ class AndroidLocalFolders implements LocalFolders {
         });
     final name = result?['name'];
     final passed = result?['passed'];
+    final issue = result?['issue'];
     if (name is! String ||
         !RegExp(r'^drivesync-prova-[a-f0-9]{32}\.txt$').hasMatch(name) ||
-        passed is! bool) {
+        passed is! bool ||
+        (issue != null &&
+            !{
+              'busy',
+              'folder_not_empty',
+              'access',
+              'lock',
+              'unknown',
+            }.contains(issue)) ||
+        (passed && issue != null) ||
+        (!passed && issue == null)) {
       throw StateError('Risultato della prova non disponibile');
     }
-    return (name: name, passed: passed);
+    return (name: name, passed: passed, issue: issue as String?);
   }
 
   @override

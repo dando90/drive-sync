@@ -21,7 +21,9 @@ abstract interface class LocalFolders {
 
   /// Debug-only experiment: creates a disposable file in a test directory and
   /// returns its name and result. The file is never removed automatically.
-  Future<({String name, bool passed})> probeDisposableAppend(String treeUri);
+  Future<({String name, bool passed, String? issue})> probeDisposableAppend(
+    String treeUri,
+  );
 
   /// Reject missing, ambiguous or changed files before exposing a source.
   /// The fingerprint must match [expected], even if the path still exists.

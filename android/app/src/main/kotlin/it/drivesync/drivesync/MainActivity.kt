@@ -69,19 +69,30 @@ class MainActivity : FlutterActivity() {
                         val name = "drivesync-prova-${UUID.randomUUID().toString().replace("-", "")}.txt"
                         var token: String? = null
                         var passed = false
+                        var issue = "unknown"
                         try {
                             token = ProcessFileLock.tryAcquire(File(filesDir, "drivesync_run.lock"))
-                            check(token != null) { "Altra operazione attiva" }
-                            SafAppendWriteProbe(this).run(Uri.parse(rawUri), name)
-                            passed = true
+                            if (token == null) {
+                                issue = "busy"
+                            } else {
+                                SafAppendWriteProbe(this).run(Uri.parse(rawUri), name)
+                                passed = true
+                            }
+                        } catch (_: ProbeFolderNotEmpty) {
+                            issue = "folder_not_empty"
+                        } catch (_: SecurityException) {
+                            issue = "access"
                         } catch (_: Exception) {
                             // An uncertain file is deliberately left in place.
                         } finally {
                             if (token != null) {
-                                try { if (!ProcessFileLock.release(token)) passed = false } catch (_: Exception) { passed = false }
+                                try {
+                                    if (!ProcessFileLock.release(token)) { passed = false; issue = "lock" }
+                                } catch (_: Exception) { passed = false; issue = "lock" }
                             }
                         }
-                        runOnUiThread { result.success(mapOf("name" to name, "passed" to passed)) }
+                        runOnUiThread { result.success(mapOf("name" to name, "passed" to passed,
+                            "issue" to if (passed) null else issue)) }
                     }
                 } else if (call.method == "probeExperimentalAppendAccess") {
                     val rawUri = call.argument<String>("treeUri")
