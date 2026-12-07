@@ -14,10 +14,14 @@ import java.security.MessageDigest
  * including the document URI and source identity, before every invocation.
  * It is not a conditional or atomic SAF publication primitive. Other apps
  * can modify the document between checks; it is not connected to the UI.
+ * Cancellation is cooperative and cannot interrupt a blocking OS call. A
+ * partial write must remain journalled and be verified before any retry.
  */
 class SafExperimentalAppendChunk(private val context: Context) {
     fun append(tree: Uri, path: String, expectedUri: String, source: File,
-               expectedHash: String, offset: Long): Long {
+               expectedHash: String, offset: Long, cancelled: () -> Boolean = { false }): Long {
+        fun checkCancelled() { check(!cancelled()) { "Operazione interrotta" } }
+        checkCancelled()
         SafExperimentalAccess.requireAllowed(context, tree)
         require(Regex("^[a-f0-9]{64}$").matches(expectedHash))
         val directory = File(context.filesDir, "download-staging").canonicalFile
@@ -27,7 +31,7 @@ class SafExperimentalAppendChunk(private val context: Context) {
             source.absoluteFile == file) { "Sorgente temporanea non valida" }
         val beforeSource = file.statOrThrow()
         require(offset >= 0 && offset <= beforeSource.first) { "Posizione non valida" }
-        check(hashFile(file) == expectedHash && file.statOrThrow() == beforeSource) {
+        check(hashFile(file, cancelled) == expectedHash && file.statOrThrow() == beforeSource) {
             "Sorgente temporanea modificata"
         }
         val scanner = SafScanner(context.contentResolver)
@@ -43,10 +47,11 @@ class SafExperimentalAppendChunk(private val context: Context) {
                 val original = Os.fstat(read.fileDescriptor)
                 check(OsConstants.S_ISREG(original.st_mode) && original.st_size == offset)
                 FileInputStream(Os.dup(read.fileDescriptor)).use { target ->
-                    val prepared = AppendPrefix.prepare(input, target, offset, beforeSource.first)
+                    val prepared = AppendPrefix.prepare(input, target, offset, beforeSource.first) { cancelled() }
                     val chunk = prepared.chunk
                     prefixHash = prepared.prefixHash
                     chunkSize = chunk.size
+                    checkCancelled()
                     if (chunk.isNotEmpty()) {
                         context.contentResolver.openFileDescriptor(uri, "wa")?.use { output ->
                             val opened = Os.fstat(output.fileDescriptor)
@@ -56,6 +61,7 @@ class SafExperimentalAppendChunk(private val context: Context) {
                                 flags and OsConstants.O_APPEND != 0) { "Scrittura non verificabile" }
                             var written = 0
                             while (written < chunk.size) {
+                                checkCancelled()
                                 val n = Os.write(output.fileDescriptor, chunk, written, chunk.size - written)
                                 check(n > 0) { "Scrittura interrotta" }
                                 written += n
@@ -66,7 +72,8 @@ class SafExperimentalAppendChunk(private val context: Context) {
                 }
             } ?: error("Lettura non disponibile")
         }
-        check(file.statOrThrow() == beforeSource && hashFile(file) == expectedHash) {
+        checkCancelled()
+        check(file.statOrThrow() == beforeSource && hashFile(file, cancelled) == expectedHash) {
             "Sorgente temporanea modificata"
         }
         val after = scanner.scan(tree, path).single()
@@ -76,11 +83,12 @@ class SafExperimentalAppendChunk(private val context: Context) {
         return next
     }
 
-    private fun hashFile(file: File): String {
+    private fun hashFile(file: File, cancelled: () -> Boolean): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
+                check(!cancelled()) { "Operazione interrotta" }
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count > 0) digest.update(buffer, 0, count)

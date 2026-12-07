@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AppendPrefixHarness {
     private static void check(boolean value, String message) {
@@ -38,6 +39,14 @@ public final class AppendPrefixHarness {
         rejected(source, Arrays.copyOf(target, offset + 1), offset, source.length);
         rejected(source, Arrays.copyOf(target, offset - 1), offset, source.length);
         rejected(Arrays.copyOf(source, offset), target, offset, source.length);
+        AtomicInteger checks = new AtomicInteger();
+        try {
+            AppendPrefix.prepare(slow(source), slow(target), offset, source.length,
+                    () -> checks.incrementAndGet() > 5);
+            throw new AssertionError("Cancellation was ignored");
+        } catch (IOException expected) {
+            check(checks.get() > 5, "Cancellation was not checked during reads");
+        }
         AppendPrefix.Result empty = AppendPrefix.prepare(slow(new byte[0]), slow(new byte[0]), 0, 0);
         check(empty.chunk.length == 0, "Empty file failed");
         try {
