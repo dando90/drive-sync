@@ -116,3 +116,11 @@ docker compose run --rm android sh -c 'mkdir -p build/native-lock-test && javac 
 ```
 
 Il blocco non protegge da modifiche di altre app né riconcilia richieste remote già inviate; un proprietario abbandonato in un processo ancora attivo non viene fatto scadere automaticamente.
+
+La preparazione del blocco da aggiungere a un download parziale ha anche un test JVM indipendente da Android:
+
+```sh
+docker compose run --rm android sh -c 'mkdir -p build/native-append-test && javac -d build/native-append-test android/app/src/main/java/it/drivesync/drivesync/AppendPrefix.java test/native/AppendPrefixHarness.java && java -cp build/native-append-test AppendPrefixHarness'
+```
+
+Il test confronta prefissi e letture incomplete senza scrivere sulla destinazione; non verifica i descrittori SAF, le modifiche concorrenti o il comportamento sul dispositivo.

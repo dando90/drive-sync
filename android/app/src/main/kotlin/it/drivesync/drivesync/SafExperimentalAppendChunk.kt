@@ -36,42 +36,33 @@ class SafExperimentalAppendChunk(private val context: Context) {
             "Documento locale modificato"
         }
         val uri = Uri.parse(expectedUri)
-        val prefix = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
+        var prefixHash: ByteArray? = null
+        var chunkSize = 0
         FileInputStream(file).use { input ->
             context.contentResolver.openFileDescriptor(uri, "r")?.use { read ->
                 val original = Os.fstat(read.fileDescriptor)
                 check(OsConstants.S_ISREG(original.st_mode) && original.st_size == offset)
                 FileInputStream(Os.dup(read.fileDescriptor)).use { target ->
-                    var remaining = offset
-                    while (remaining > 0) {
-                        val count = minOf(buffer.size.toLong(), remaining).toInt()
-                        val expected = ByteArray(count)
-                        readExactly(input, expected, count)
-                        readExactly(target, buffer, count)
-                        check(expected.indices.all { expected[it] == buffer[it] }) { "Prefisso locale diverso" }
-                        prefix.update(expected)
-                        remaining -= count
+                    val prepared = AppendPrefix.prepare(input, target, offset, beforeSource.first)
+                    val chunk = prepared.chunk
+                    prefixHash = prepared.prefixHash
+                    chunkSize = chunk.size
+                    if (chunk.isNotEmpty()) {
+                        context.contentResolver.openFileDescriptor(uri, "wa")?.use { output ->
+                            val opened = Os.fstat(output.fileDescriptor)
+                            val flags = Os.fcntlInt(output.fileDescriptor, OsConstants.F_GETFL, 0)
+                            check(OsConstants.S_ISREG(opened.st_mode) && opened.st_dev == original.st_dev &&
+                                opened.st_ino == original.st_ino && opened.st_size == offset &&
+                                flags and OsConstants.O_APPEND != 0) { "Scrittura non verificabile" }
+                            var written = 0
+                            while (written < chunk.size) {
+                                val n = Os.write(output.fileDescriptor, chunk, written, chunk.size - written)
+                                check(n > 0) { "Scrittura interrotta" }
+                                written += n
+                            }
+                            Os.fsync(output.fileDescriptor)
+                        } ?: error("Scrittura non disponibile")
                     }
-                    check(target.read() == -1) { "Documento locale modificato" }
-                    context.contentResolver.openFileDescriptor(uri, "wa")?.use { output ->
-                        val opened = Os.fstat(output.fileDescriptor)
-                        val flags = Os.fcntlInt(output.fileDescriptor, OsConstants.F_GETFL, 0)
-                        check(OsConstants.S_ISREG(opened.st_mode) && opened.st_dev == original.st_dev &&
-                            opened.st_ino == original.st_ino && opened.st_size == offset &&
-                            flags and OsConstants.O_APPEND != 0) { "Scrittura non verificabile" }
-                        val count = minOf(256L * 1024, beforeSource.first - offset).toInt()
-                        val chunk = ByteArray(count)
-                        readExactly(input, chunk, count)
-                        prefix.update(chunk)
-                        var written = 0
-                        while (written < count) {
-                            val n = Os.write(output.fileDescriptor, chunk, written, count - written)
-                            check(n > 0) { "Scrittura interrotta" }
-                            written += n
-                        }
-                        Os.fsync(output.fileDescriptor)
-                    } ?: error("Scrittura non disponibile")
                 }
             } ?: error("Lettura non disponibile")
         }
@@ -79,19 +70,10 @@ class SafExperimentalAppendChunk(private val context: Context) {
             "Sorgente temporanea modificata"
         }
         val after = scanner.scan(tree, path).single()
-        val next = offset + minOf(256L * 1024, beforeSource.first - offset)
+        val next = offset + chunkSize
         check(after["uri"] == expectedUri && after["size"] == next &&
-            after["sha256"] == hex(prefix.digest())) { "Scrittura non verificata" }
+            prefixHash != null && after["sha256"] == hex(prefixHash!!)) { "Scrittura non verificata" }
         return next
-    }
-
-    private fun readExactly(input: java.io.InputStream, buffer: ByteArray, length: Int) {
-        var offset = 0
-        while (offset < length) {
-            val n = input.read(buffer, offset, length - offset)
-            check(n > 0) { "Lettura incompleta" }
-            offset += n
-        }
     }
 
     private fun hashFile(file: File): String {
