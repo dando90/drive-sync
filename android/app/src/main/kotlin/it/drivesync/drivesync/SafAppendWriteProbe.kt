@@ -13,7 +13,7 @@ class ProbeFolderNotEmpty : IllegalStateException()
 class SafAppendWriteProbe(private val context: Context) {
     fun run(tree: Uri, name: String) {
         SafExperimentalAccess.requireAllowed(context, tree)
-        require(Regex("^drivesync-prova-[a-f0-9]{32}\\.txt$").matches(name))
+        require(Regex("^drivesync-prova-[a-f0-9]{32}\\.bin$").matches(name))
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(
             tree, DocumentsContract.getTreeDocumentId(tree))
         val cursor = context.contentResolver.query(children,

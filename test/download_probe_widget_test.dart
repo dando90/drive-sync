@@ -27,7 +27,7 @@ class TestFolders extends Fake implements LocalFolders {
   ) async {
     disposableTree = treeUri;
     return (
-      name: 'drivesync-prova-test.txt',
+      name: 'drivesync-prova-test.bin',
       passed: disposableIssue == null,
       issue: disposableIssue,
     );
@@ -150,7 +150,7 @@ void main() {
       await tester.tap(find.text('Scegli cartella di prova'));
       await tester.pumpAndSettle();
       expect(folders.disposableTree, 'content://test/dedicated');
-      expect(find.textContaining('drivesync-prova-test.txt'), findsOneWidget);
+      expect(find.textContaining('drivesync-prova-test.bin'), findsOneWidget);
       expect(
         find.textContaining('Il download non è ancora abilitato'),
         findsOneWidget,

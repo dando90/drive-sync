@@ -14,7 +14,7 @@ void main() {
   test(
     'passes the chosen test tree and validates the disposable result',
     () async {
-      final name = 'drivesync-prova-${'a' * 32}.txt';
+      final name = 'drivesync-prova-${'a' * 32}.bin';
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'probeDisposableAppend');
         expect(call.arguments['treeUri'], tree);

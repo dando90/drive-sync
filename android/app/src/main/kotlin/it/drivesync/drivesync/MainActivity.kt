@@ -66,7 +66,7 @@ class MainActivity : FlutterActivity() {
                     if (rawUri.isNullOrEmpty()) {
                         result.error("invalid_tree", "Cartella non valida", null)
                     } else scannerExecutor.execute {
-                        val name = "drivesync-prova-${UUID.randomUUID().toString().replace("-", "")}.txt"
+                        val name = "drivesync-prova-${UUID.randomUUID().toString().replace("-", "")}.bin"
                         var token: String? = null
                         var passed = false
                         var issue = "unknown"

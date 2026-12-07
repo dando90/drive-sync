@@ -36,7 +36,7 @@ class AndroidLocalFolders implements LocalFolders {
     final passed = result?['passed'];
     final issue = result?['issue'];
     if (name is! String ||
-        !RegExp(r'^drivesync-prova-[a-f0-9]{32}\.txt$').hasMatch(name) ||
+        !RegExp(r'^drivesync-prova-[a-f0-9]{32}\.bin$').hasMatch(name) ||
         passed is! bool ||
         (issue != null &&
             !{

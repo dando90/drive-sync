@@ -652,7 +652,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       builder: (context) => AlertDialog(
         title: const Text('Prova scrittura download'),
         content: const Text(
-          'Scegli una cartella vuota dedicata alle prove, non sincronizzata. Verrà creato un piccolo file per verificare la scrittura in due blocchi e la ripresa. Potrai eliminarlo manualmente. Non selezionare cartelle con file personali.',
+          'Scegli una cartella vuota dedicata alle prove, non sincronizzata. Verrà creato un piccolo file binario per verificare la scrittura in due blocchi e la ripresa. Potrai eliminarlo manualmente. Non selezionare cartelle con file personali.',
         ),
         actions: [
           TextButton(
