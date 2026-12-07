@@ -31,6 +31,56 @@ class Sessions implements UploadSessionStore {
 }
 
 void main() {
+  for (final scenario in ['start', 'resume', 'empty', 'chunk']) {
+    test(
+      'does not send $scenario request when network changes during authentication',
+      () async {
+        var allowed = true;
+        var requests = 0;
+        var headerCalls = 0;
+        final sessions = Sessions();
+        if (scenario == 'resume') {
+          sessions.session = Uri.parse(
+            'https://www.googleapis.com/upload/session',
+          );
+        }
+        final client = MockClient((request) async {
+          requests++;
+          expect(request.method, 'POST');
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://www.googleapis.com/upload/session'},
+          );
+        });
+        final uploader = ResumableDriveUpload(
+          client: client,
+          sessions: sessions,
+          headers: () async {
+            headerCalls++;
+            if (headerCalls ==
+                ((scenario == 'empty' || scenario == 'chunk') ? 2 : 1)) {
+              allowed = false;
+            }
+            return {};
+          },
+        );
+        await expectLater(
+          uploader.upload(
+            key: 'key',
+            name: 'file',
+            parentId: 'root',
+            newFileId: 'file-id',
+            source: Source(Uint8List(scenario == 'empty' ? 0 : 1)),
+            networkPermitted: () => allowed,
+          ),
+          throwsStateError,
+        );
+        expect(requests, (scenario == 'empty' || scenario == 'chunk') ? 1 : 0);
+        if (scenario != 'start') expect(sessions.session, isNotNull);
+      },
+    );
+  }
   test('uploads a screenshot-sized file across two chunks', () async {
     final sessions = Sessions();
     final ranges = <String>[];

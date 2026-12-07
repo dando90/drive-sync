@@ -64,7 +64,9 @@ class DriveIdReservations {
       'space': 'drive',
       'type': 'files',
     });
-    final response = await client.get(uri, headers: await headers());
+    final requestHeaders = await headers();
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    final response = await client.get(uri, headers: requestHeaders);
     if (response.statusCode != 200) {
       throw StateError(
         'Prenotazione ID Drive fallita (HTTP ${response.statusCode})',

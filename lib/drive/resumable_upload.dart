@@ -80,6 +80,7 @@ class ResumableDriveUpload {
           'X-Upload-Content-Length': '${source.length}',
           'X-Upload-Content-Type': 'application/octet-stream',
         };
+        checkNetwork();
         final metadata = jsonEncode({
           'name': name,
           if (existingFileId == null) 'parents': [parentId],
@@ -101,10 +102,9 @@ class ResumableDriveUpload {
       }
       checkNetwork();
       if (source.length == 0) {
-        final response = await client.put(
-          session,
-          headers: {...await headers(), 'Content-Length': '0'},
-        );
+        final requestHeaders = {...await headers(), 'Content-Length': '0'};
+        checkNetwork();
+        final response = await client.put(session, headers: requestHeaders);
         if (response.statusCode == 404 || response.statusCode == 410) {
           throw ExpiredUploadSession();
         }
@@ -125,14 +125,13 @@ class ResumableDriveUpload {
       }
       var offset = 0;
       if (!newSession) {
-        final status = await client.put(
-          session,
-          headers: {
-            ...await headers(),
-            'Content-Length': '0',
-            'Content-Range': 'bytes */${source.length}',
-          },
-        );
+        final requestHeaders = {
+          ...await headers(),
+          'Content-Length': '0',
+          'Content-Range': 'bytes */${source.length}',
+        };
+        checkNetwork();
+        final status = await client.put(session, headers: requestHeaders);
         if (status.statusCode == 404 || status.statusCode == 410) {
           // The server may have committed the file before the response was lost.
           // Do not create another file until the caller reconciles the result.
@@ -166,14 +165,16 @@ class ResumableDriveUpload {
         }
         final end = offset + count - 1;
         checkNetwork();
+        final requestHeaders = {
+          ...await headers(),
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': '$count',
+          'Content-Range': 'bytes $offset-$end/${source.length}',
+        };
+        checkNetwork();
         final part = await client.put(
           session,
-          headers: {
-            ...await headers(),
-            'Content-Type': 'application/octet-stream',
-            'Content-Length': '$count',
-            'Content-Range': 'bytes $offset-$end/${source.length}',
-          },
+          headers: requestHeaders,
           body: bytes,
         );
         if (part.statusCode == 200 || part.statusCode == 201) {

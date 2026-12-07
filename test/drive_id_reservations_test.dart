@@ -22,6 +22,31 @@ class MemoryVault implements SecretVault {
 }
 
 void main() {
+  test(
+    'does not request an ID if network changes during authentication',
+    () async {
+      var allowed = true;
+      var calls = 0;
+      final vault = MemoryVault();
+      final reservations = DriveIdReservations(
+        client: MockClient((_) async {
+          calls++;
+          return http.Response('{"ids":["id"]}', 200);
+        }),
+        headers: () async {
+          allowed = false;
+          return {};
+        },
+        vault: vault,
+      );
+      await expectLater(
+        reservations.reserve('identity', networkPermitted: () => allowed),
+        throwsStateError,
+      );
+      expect(calls, 0);
+      expect(vault.values, isEmpty);
+    },
+  );
   test('persists one generated ID and reuses it after restart', () async {
     final vault = MemoryVault();
     var calls = 0;
