@@ -2,17 +2,22 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drivesync/drive/drive_download.dart';
+import 'package:drivesync/drive/drive_checksum_resolver.dart';
+import 'package:drivesync/drive/drive_download_source_verifier.dart';
+import 'package:drivesync/drive/drive_lookup.dart';
+import 'package:drivesync/drive/drive_recovery_inspector.dart';
 import 'package:drivesync/platform/journaled_new_file_download.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
 import 'package:drivesync/ports/new_file_destination.dart';
+import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'new_file_upload_test.dart' show MemoryGuard;
+import 'new_file_upload_test.dart' show MemoryGuard, Remote;
 import 'sqlite_new_file_publication_test.dart' show SimulatedDestination;
 
 class NetworkChangingDestination extends SimulatedDestination {
@@ -204,4 +209,92 @@ void main() {
       expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
     },
   );
+
+  test(
+    'uses the Drive identity verifier throughout the journaled download',
+    () async {
+      final remote = Remote()..uploaded = true;
+      var account = 'account';
+      final client = MockClient((request) async {
+        if (request.url.queryParameters['alt'] == 'media') {
+          return http.Response.bytes([97, 98, 99], 200);
+        }
+        final copy = http.Request(request.method, request.url)
+          ..headers.addAll(request.headers);
+        return http.Response.fromStream(await remote.client.send(copy));
+      });
+      Future<Map<String, String>> headers() async => {};
+      final verifier = DriveDownloadSourceVerifier(
+        inspector: DriveRecoveryInspector(
+          lookup: DriveLookup(
+            client: client,
+            headers: headers,
+            networkPermitted: () => true,
+          ),
+          checksum: DriveChecksumResolver(client: client, headers: headers),
+          permitted: () => true,
+        ),
+        currentAccountId: () => account,
+        permitted: () => true,
+      );
+      final identity = DownloadStageIdentity(
+        pairId: 'pair',
+        accountId: 'account',
+        remoteId: 'file-id',
+        fingerprint: sha256.convert([97, 98, 99]).toString(),
+        size: 3,
+        destinationRoot: 'root',
+        destinationPath: 'file.txt',
+      );
+      final intent = DownloadPublication(
+        pairId: 'pair',
+        path: 'file.txt',
+        operationId: 'c' * 32,
+        stageKey: identity.key,
+        rootId: 'root',
+        phase: 'prepared',
+      );
+      final source = DownloadPublicationSource(
+        accountId: 'account',
+        sourceId: 'file-id',
+        sourceRoot: 'parent',
+        sourceParent: 'parent',
+        fingerprint: identity.fingerprint,
+        size: 3,
+        modifiedAt: DateTime.utc(2025),
+      );
+      destination.modifyDuringAppend = false;
+      Future<void> verify() => verifier.verify(
+        accountId: source.accountId,
+        root: source.sourceRoot,
+        parentId: source.sourceParent,
+        path: intent.path,
+        fileId: source.sourceId,
+        size: source.size,
+        version: versionFrom(source),
+      );
+      await JournaledNewFileDownload(
+        guard: guard,
+        journal: journal,
+        destination: destination,
+        downloader: DriveDownload(client: client, headers: headers),
+      ).run(
+        intent: intent,
+        source: source,
+        currentAccountId: account,
+        buffer: PrivateDownloadStage(directory: directory, identity: identity),
+        permitted: () => true,
+        verifyRemote: verify,
+      );
+      expect(destination.bytes, [97, 98, 99]);
+      expect(await journal.load('pair', 'file.txt'), isNull);
+      expect(
+        (await SqliteSyncHistory(db).load('pair')).containsKey('file.txt'),
+        isTrue,
+      );
+    },
+  );
 }
+
+FileVersion versionFrom(DownloadPublicationSource source) =>
+    FileVersion(fingerprint: source.fingerprint, modifiedAt: source.modifiedAt);

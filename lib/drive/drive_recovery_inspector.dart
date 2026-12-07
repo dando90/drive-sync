@@ -15,26 +15,38 @@ class DriveRecoveryInspector {
   final DriveChecksumResolver checksum;
   final bool Function() permitted;
 
-  Future<RecoveredFile> inspect(PublishedDownload record) async {
-    final parts = record.path.split('/');
-    if (record.path.contains(r'\') ||
+  Future<RecoveredFile> inspect(PublishedDownload record) => inspectSource(
+    path: record.path,
+    root: record.remoteRoot,
+    parentId: record.remoteParent,
+    fileId: record.remoteId,
+  );
+
+  Future<RecoveredFile> inspectSource({
+    required String path,
+    required String root,
+    required String parentId,
+    required String fileId,
+  }) async {
+    final parts = path.split('/');
+    if (path.contains(r'\') ||
         parts.any((part) => part.isEmpty || part == '.' || part == '..')) {
       throw const FormatException('Percorso Drive non valido');
     }
     final parent = await DriveFolderPath(lookup).resolve(
-      rootId: record.remoteRoot,
+      rootId: root,
       relativePath: parts.take(parts.length - 1).join('/'),
       networkPermitted: permitted,
     );
-    if (parent == null || parent != record.remoteParent) {
+    if (parent == null || parent != parentId) {
       throw StateError('Percorso Drive cambiato');
     }
     final matches = await lookup.findByName(parent, parts.last);
-    if (matches.length != 1 || matches.single.id != record.remoteId) {
+    if (matches.length != 1 || matches.single.id != fileId) {
       throw StateError('File Drive ambiguo o cambiato');
     }
     final file = await lookup.verifyIdentity(
-      fileId: record.remoteId,
+      fileId: fileId,
       parentId: parent,
       name: parts.last,
     );
