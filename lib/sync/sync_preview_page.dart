@@ -652,7 +652,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       builder: (context) => AlertDialog(
         title: const Text('Prova scrittura download'),
         content: const Text(
-          'Scegli una cartella vuota dedicata alle prove, non sincronizzata. Verrà creato un piccolo file di prova, che potrai eliminare manualmente. Non selezionare cartelle con file personali.',
+          'Scegli una cartella vuota dedicata alle prove, non sincronizzata. Verrà creato un piccolo file per verificare la scrittura in due blocchi e la ripresa. Potrai eliminarlo manualmente. Non selezionare cartelle con file personali.',
         ),
         actions: [
           TextButton(
@@ -678,7 +678,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(
           () => _probeMessage = result.passed
-              ? 'Prova di scrittura riuscita. File di prova: ${result.name}. Puoi eliminarlo manualmente. Il download non è ancora abilitato.'
+              ? 'Prova di scrittura e ripresa riuscita. File di prova: ${result.name}. Puoi eliminarlo manualmente. Il download non è ancora abilitato.'
               : 'Prova di scrittura non riuscita. Potrebbe essere stato creato il file ${result.name} nella cartella scelta: controlla ed eliminalo manualmente se presente.',
         );
       }
