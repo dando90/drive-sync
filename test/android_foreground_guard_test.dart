@@ -1,5 +1,6 @@
 import 'package:drivesync/platform/android_foreground_guard.dart';
 import 'package:drivesync/platform/android_experimental_journal_append.dart';
+import 'package:drivesync/platform/android_experimental_journal_create.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,6 +77,66 @@ void main() {
         ),
         throwsStateError,
       );
+    },
+  );
+
+  test(
+    'experimental creation binds the pair and rejects a released lease',
+    () async {
+      const guardChannel = MethodChannel('test/guard-create');
+      const createChannel = MethodChannel('test/pinned-create');
+      const root =
+          'content://com.android.externalstorage.documents/tree/primary%3Atest';
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var creationCalls = 0;
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(guardChannel, null);
+        messenger.setMockMethodCallHandler(createChannel, null);
+      });
+      messenger.setMockMethodCallHandler(
+        guardChannel,
+        (call) async => call.method == 'acquire' ? 'opaque-test-token' : true,
+      );
+      messenger.setMockMethodCallHandler(createChannel, (call) async {
+        creationCalls++;
+        expect(call.arguments['token'], 'opaque-test-token');
+        expect(call.arguments['pairId'], 'pair');
+        return {
+          'uri':
+              'content://com.android.externalstorage.documents/document/test',
+          'rootUri': root,
+          'path': 'file',
+          'type': 'file',
+          'size': 0,
+          'sha256':
+              'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+          'modifiedMillis': 1,
+        };
+      });
+      final lease = (await AndroidForegroundGuard(
+        channel: guardChannel,
+        experimentalCreate: AndroidExperimentalJournalCreate(
+          channel: createChannel,
+        ),
+      ).tryAcquire('pair'))!;
+      await lease.createExperimental(
+        path: 'file',
+        operationId: 'a' * 32,
+        expectedRoot: root,
+        expectedSize: 1,
+      );
+      await lease.release();
+      expect(
+        () => lease.createExperimental(
+          path: 'file',
+          operationId: 'a' * 32,
+          expectedRoot: root,
+          expectedSize: 1,
+        ),
+        throwsStateError,
+      );
+      expect(creationCalls, 1);
     },
   );
 }
