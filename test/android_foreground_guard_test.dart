@@ -1,4 +1,5 @@
 import 'package:drivesync/platform/android_foreground_guard.dart';
+import 'package:drivesync/platform/android_experimental_journal_append.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,4 +28,54 @@ void main() {
     await lease.release();
     expect(await guard.tryAcquire('b'), isNotNull);
   });
+
+  test(
+    'experimental append uses the held lease and rejects use after release',
+    () async {
+      const guardChannel = MethodChannel('test/guard-append');
+      const appendChannel = MethodChannel('test/pinned-append');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(guardChannel, null);
+        messenger.setMockMethodCallHandler(appendChannel, null);
+      });
+      messenger.setMockMethodCallHandler(
+        guardChannel,
+        (call) async => call.method == 'acquire' ? 'opaque-test-token' : true,
+      );
+      messenger.setMockMethodCallHandler(appendChannel, (call) async {
+        expect(call.arguments['token'], 'opaque-test-token');
+        expect(call.arguments['pairId'], 'pair');
+        expect(call.arguments['operationId'], 'a' * 32);
+        return 3;
+      });
+      final guard = AndroidForegroundGuard(
+        channel: guardChannel,
+        experimentalAppend: AndroidExperimentalJournalAppend(
+          channel: appendChannel,
+        ),
+      );
+      final lease = (await guard.tryAcquire('pair'))!;
+      expect(
+        await lease.appendExperimental(
+          path: 'file',
+          operationId: 'a' * 32,
+          offset: 0,
+          expectedSize: 3,
+        ),
+        3,
+      );
+      await lease.release();
+      expect(
+        () => lease.appendExperimental(
+          path: 'file',
+          operationId: 'a' * 32,
+          offset: 0,
+          expectedSize: 3,
+        ),
+        throwsStateError,
+      );
+    },
+  );
 }

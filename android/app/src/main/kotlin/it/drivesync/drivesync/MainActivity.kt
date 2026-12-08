@@ -61,7 +61,34 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "probeDisposableAppend") {
+                if (call.method == "experimentalJournalAppend") {
+                    val token = call.argument<String>("token")
+                    val pairId = call.argument<String>("pairId")
+                    val path = call.argument<String>("path")
+                    val operationId = call.argument<String>("operationId")
+                    val offset = when (val value = call.argument<Any>("offset")) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        else -> null
+                    }
+                    val expectedSize = when (val value = call.argument<Any>("expectedSize")) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        else -> null
+                    }
+                    if (token.isNullOrEmpty() || pairId.isNullOrEmpty() || path.isNullOrEmpty() ||
+                        operationId.isNullOrEmpty() || offset == null || expectedSize == null ||
+                        offset < 0 || expectedSize < offset) {
+                        result.error("invalid_argument", "Operazione non valida", null)
+                    } else scannerExecutor.execute {
+                        try {
+                            val next = SafJournalAppend(this).append(token, pairId, path, operationId, offset, expectedSize)
+                            runOnUiThread { result.success(next) }
+                        } catch (_: Exception) {
+                            runOnUiThread { result.error("append_unavailable", "Scrittura non verificata", null) }
+                        }
+                    }
+                } else if (call.method == "probeDisposableAppend") {
                     val rawUri = call.argument<String>("treeUri")
                     if (rawUri.isNullOrEmpty()) {
                         result.error("invalid_tree", "Cartella non valida", null)

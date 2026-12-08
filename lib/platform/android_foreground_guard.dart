@@ -1,28 +1,62 @@
 import 'package:flutter/services.dart';
 
 import '../sync/run_guard.dart';
+import 'android_experimental_journal_append.dart';
 
 /// Android guard for the foreground prototype. Cooperating app processes must
 /// use the same private lock file; non-cooperating apps are not constrained.
 /// An abandoned owner in a surviving process is never expired by time.
 class AndroidForegroundGuard implements SyncRunGuard {
-  AndroidForegroundGuard({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('it.drivesync/run_guard');
+  AndroidForegroundGuard({
+    MethodChannel? channel,
+    AndroidExperimentalJournalAppend? experimentalAppend,
+  }) : _channel = channel ?? const MethodChannel('it.drivesync/run_guard'),
+       _experimentalAppend =
+           experimentalAppend ?? AndroidExperimentalJournalAppend();
   final MethodChannel _channel;
+  final AndroidExperimentalJournalAppend _experimentalAppend;
 
   @override
-  Future<SyncRunLease?> tryAcquire(String pairId) async {
+  Future<AndroidRunLease?> tryAcquire(String pairId) async {
     if (pairId.isEmpty) throw ArgumentError('ID coppia vuoto');
     final token = await _channel.invokeMethod<String>('acquire');
-    return token == null ? null : _AndroidLease(_channel, token);
+    return token == null
+        ? null
+        : AndroidRunLease._(_channel, token, pairId, _experimentalAppend);
   }
 }
 
-class _AndroidLease implements SyncRunLease {
-  _AndroidLease(this._channel, this._token);
+class AndroidRunLease implements SyncRunLease {
+  AndroidRunLease._(
+    this._channel,
+    this._token,
+    this._pairId,
+    this._experimentalAppend,
+  );
   final MethodChannel _channel;
   final String _token;
+  final String _pairId;
+  final AndroidExperimentalJournalAppend _experimentalAppend;
   bool _released = false;
+
+  /// Experimental debug-only native bridge; the token stays private and the
+  /// native layer pins the lease and rechecks the durable intent before use.
+  Future<int> appendExperimental({
+    required String path,
+    required String operationId,
+    required int offset,
+    required int expectedSize,
+  }) {
+    if (_released) throw StateError('Blocco già rilasciato');
+    return _experimentalAppend.append(
+      token: _token,
+      pairId: _pairId,
+      path: path,
+      operationId: operationId,
+      offset: offset,
+      expectedSize: expectedSize,
+    );
+  }
 
   @override
   Future<void> release() async {
