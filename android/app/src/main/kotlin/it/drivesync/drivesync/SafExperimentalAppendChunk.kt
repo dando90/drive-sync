@@ -26,7 +26,7 @@ class SafExperimentalAppendChunk(private val context: Context) {
         require(Regex("^[a-f0-9]{64}$").matches(expectedHash))
         val directory = File(context.filesDir, "download-staging").canonicalFile
         val file = source.canonicalFile
-        require(file.parentFile == directory &&
+        require(directory.parentFile == context.filesDir.canonicalFile && file.parentFile == directory &&
             Regex("^[a-f0-9]{64}\\.partial$").matches(file.name) &&
             source.absoluteFile == file) { "Sorgente temporanea non valida" }
         val beforeSource = file.statOrThrow()

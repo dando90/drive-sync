@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../sync/run_guard.dart';
 import 'android_experimental_journal_append.dart';
+import 'android_experimental_journal_create.dart';
 
 /// Android guard for the foreground prototype. Cooperating app processes must
 /// use the same private lock file; non-cooperating apps are not constrained.
@@ -10,11 +11,15 @@ class AndroidForegroundGuard implements SyncRunGuard {
   AndroidForegroundGuard({
     MethodChannel? channel,
     AndroidExperimentalJournalAppend? experimentalAppend,
+    AndroidExperimentalJournalCreate? experimentalCreate,
   }) : _channel = channel ?? const MethodChannel('it.drivesync/run_guard'),
        _experimentalAppend =
-           experimentalAppend ?? AndroidExperimentalJournalAppend();
+           experimentalAppend ?? AndroidExperimentalJournalAppend(),
+       _experimentalCreate =
+           experimentalCreate ?? AndroidExperimentalJournalCreate();
   final MethodChannel _channel;
   final AndroidExperimentalJournalAppend _experimentalAppend;
+  final AndroidExperimentalJournalCreate _experimentalCreate;
 
   @override
   Future<AndroidRunLease?> tryAcquire(String pairId) async {
@@ -22,7 +27,13 @@ class AndroidForegroundGuard implements SyncRunGuard {
     final token = await _channel.invokeMethod<String>('acquire');
     return token == null
         ? null
-        : AndroidRunLease._(_channel, token, pairId, _experimentalAppend);
+        : AndroidRunLease._(
+            _channel,
+            token,
+            pairId,
+            _experimentalAppend,
+            _experimentalCreate,
+          );
   }
 }
 
@@ -32,12 +43,32 @@ class AndroidRunLease implements SyncRunLease {
     this._token,
     this._pairId,
     this._experimentalAppend,
+    this._experimentalCreate,
   );
   final MethodChannel _channel;
   final String _token;
   final String _pairId;
   final AndroidExperimentalJournalAppend _experimentalAppend;
+  final AndroidExperimentalJournalCreate _experimentalCreate;
   bool _released = false;
+
+  /// Failure is an uncertain outcome. Never automatically invoke it again.
+  Future<({String uri, int modifiedMillis})> createExperimental({
+    required String path,
+    required String operationId,
+    required String expectedRoot,
+    required int expectedSize,
+  }) {
+    if (_released) throw StateError('Blocco già rilasciato');
+    return _experimentalCreate.create(
+      token: _token,
+      pairId: _pairId,
+      path: path,
+      operationId: operationId,
+      expectedRoot: expectedRoot,
+      expectedSize: expectedSize,
+    );
+  }
 
   /// Experimental debug-only native bridge; the token stays private and the
   /// native layer pins the lease and rechecks the durable intent before use.

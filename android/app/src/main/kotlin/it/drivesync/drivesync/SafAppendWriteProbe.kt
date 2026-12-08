@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteConstraintException
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -39,8 +40,6 @@ class SafAppendWriteProbe(private val context: Context) {
             val hash = MessageDigest.getInstance("SHA-256").digest(payload)
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             val scanner = SafScanner(context.contentResolver)
-            val created = SafExperimentalCreate(context).create(tree, name)
-            val uri = created["uri"] as String
             val operationId = UUID.randomUUID().toString().replace("-", "")
             val pairId = "probe-$operationId"
             val testDatabase = File.createTempFile("drivesync-probe-", ".sqlite", context.cacheDir)
@@ -48,10 +47,26 @@ class SafAppendWriteProbe(private val context: Context) {
             SQLiteDatabase.openOrCreateDatabase(testDatabase, null).use { db ->
                 db.execSQL("CREATE TABLE download_publications (pair_id TEXT, path TEXT, operation_id TEXT, root_id TEXT, document_id TEXT, stage_key TEXT, phase TEXT)")
                 db.execSQL("CREATE TABLE download_publication_sources (operation_id TEXT, fingerprint TEXT, size INTEGER)")
+                db.execSQL("CREATE TABLE download_creation_attempts (operation_id TEXT PRIMARY KEY NOT NULL)")
                 db.execSQL("INSERT INTO download_publications VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    arrayOf(pairId, name, operationId, tree.toString(), uri, token, "created"))
+                    arrayOf(pairId, name, operationId, tree.toString(), null, token, "creating"))
                 db.execSQL("INSERT INTO download_publication_sources VALUES (?, ?, ?)",
                     arrayOf<Any>(operationId, hash, payload.size))
+            }
+            val creator = SafJournalCreate(context, testDatabase)
+            val created = creator.create(leaseToken, pairId, name, operationId, payload.size.toLong())
+            val uri = created["uri"] as String
+            val afterCreate = scanner.scan(tree, name).single()
+            val duplicateRejected = try {
+                creator.create(leaseToken, pairId, name, operationId, payload.size.toLong())
+                false
+            } catch (_: SQLiteConstraintException) { true }
+            check(duplicateRejected && scanner.scan(tree, name).single() == afterCreate) {
+                "Il controllo della creazione ripetuta non è riuscito"
+            }
+            SQLiteDatabase.openDatabase(testDatabase.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("UPDATE download_publications SET phase = ?, document_id = ? WHERE operation_id = ?",
+                    arrayOf("created", uri, operationId))
             }
             val writer = SafJournalAppend(context, testDatabase)
             val initial = scanner.scan(tree, name).single()
