@@ -3,6 +3,7 @@ package it.drivesync.drivesync
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -11,7 +12,7 @@ class ProbeFolderNotEmpty : IllegalStateException()
 
 /** Debug-only probe on a new disposable file in a user-selected empty folder. */
 class SafAppendWriteProbe(private val context: Context) {
-    fun run(tree: Uri, name: String) {
+    fun run(tree: Uri, name: String, leaseToken: String) {
         SafExperimentalAccess.requireAllowed(context, tree)
         require(Regex("^drivesync-prova-[a-f0-9]{32}\\.bin$").matches(name))
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(
@@ -31,6 +32,7 @@ class SafAppendWriteProbe(private val context: Context) {
         val token = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
         val source = File(directory, "$token.partial")
         check(source.createNewFile()) { "File temporaneo già presente" }
+        var database: File? = null
         try {
             val payload = ByteArray(AppendPrefix.CHUNK_SIZE + 57) { (it * 31).toByte() }
             source.outputStream().use { output -> output.write(payload); output.fd.sync() }
@@ -39,12 +41,34 @@ class SafAppendWriteProbe(private val context: Context) {
             val scanner = SafScanner(context.contentResolver)
             val created = SafExperimentalCreate(context).create(tree, name)
             val uri = created["uri"] as String
-            val writer = SafExperimentalAppendChunk(context)
-            val first = writer.append(tree, name, uri, source, hash, 0)
+            val operationId = UUID.randomUUID().toString().replace("-", "")
+            val pairId = "probe-$operationId"
+            val testDatabase = File.createTempFile("drivesync-probe-", ".sqlite", context.cacheDir)
+            database = testDatabase
+            SQLiteDatabase.openOrCreateDatabase(testDatabase, null).use { db ->
+                db.execSQL("CREATE TABLE download_publications (pair_id TEXT, path TEXT, operation_id TEXT, root_id TEXT, document_id TEXT, stage_key TEXT, phase TEXT)")
+                db.execSQL("CREATE TABLE download_publication_sources (operation_id TEXT, fingerprint TEXT, size INTEGER)")
+                db.execSQL("INSERT INTO download_publications VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf(pairId, name, operationId, tree.toString(), uri, token, "created"))
+                db.execSQL("INSERT INTO download_publication_sources VALUES (?, ?, ?)",
+                    arrayOf<Any>(operationId, hash, payload.size))
+            }
+            val writer = SafJournalAppend(context, testDatabase)
+            val initial = scanner.scan(tree, name).single()
+            val rejectedLease = try {
+                writer.append("invalid-test-token", pairId, name, operationId, 0, payload.size.toLong())
+                false
+            } catch (error: IllegalStateException) {
+                error.message == "Run lease unavailable"
+            }
+            check(rejectedLease && scanner.scan(tree, name).single() == initial) {
+                "Il controllo del blocco non è riuscito"
+            }
+            val first = writer.append(leaseToken, pairId, name, operationId, 0, payload.size.toLong())
             check(first == AppendPrefix.CHUNK_SIZE.toLong())
             val before = scanner.scan(tree, name).single()
             val rejected = try {
-                writer.append(tree, name, uri, source, hash, 0)
+                writer.append(leaseToken, pairId, name, operationId, 0, payload.size.toLong())
                 false
             } catch (error: IllegalStateException) {
                 error.message == "Documento locale modificato"
@@ -52,7 +76,34 @@ class SafAppendWriteProbe(private val context: Context) {
             check(rejected && scanner.scan(tree, name).single() == before) {
                 "Il controllo della posizione non è riuscito"
             }
-            val complete = writer.append(tree, name, uri, source, hash, first)
+            SQLiteDatabase.openDatabase(testDatabase.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("UPDATE download_publications SET phase = ? WHERE operation_id = ?",
+                    arrayOf("publishing", operationId))
+            }
+            val rejectedPhase = try {
+                writer.append(leaseToken, pairId, name, operationId, first, payload.size.toLong())
+                false
+            } catch (_: IllegalStateException) { true }
+            check(rejectedPhase && scanner.scan(tree, name).single() == before) {
+                "Il controllo del registro non è riuscito"
+            }
+            SQLiteDatabase.openDatabase(testDatabase.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("UPDATE download_publications SET phase = ? WHERE operation_id = ?",
+                    arrayOf("created", operationId))
+                db.execSQL("DELETE FROM download_publication_sources WHERE operation_id = ?", arrayOf(operationId))
+            }
+            val rejectedMissingSource = try {
+                writer.append(leaseToken, pairId, name, operationId, first, payload.size.toLong())
+                false
+            } catch (_: IllegalStateException) { true }
+            check(rejectedMissingSource && scanner.scan(tree, name).single() == before) {
+                "Il controllo della sorgente non è riuscito"
+            }
+            SQLiteDatabase.openDatabase(testDatabase.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("INSERT INTO download_publication_sources VALUES (?, ?, ?)",
+                    arrayOf<Any>(operationId, hash, payload.size))
+            }
+            val complete = writer.append(leaseToken, pairId, name, operationId, first, payload.size.toLong())
             check(complete == payload.size.toLong())
             val after = scanner.scan(tree, name).single()
             check(after["uri"] == uri && after["size"] == payload.size.toLong() &&
@@ -61,6 +112,7 @@ class SafAppendWriteProbe(private val context: Context) {
             // This randomly named private file was exclusively created above.
             // The user-visible test document is deliberately not deleted.
             source.delete()
+            database?.delete()
         }
     }
 }

@@ -1,6 +1,7 @@
 package it.drivesync.drivesync
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
@@ -8,7 +9,8 @@ import java.io.File
 
 /** Experimental debug-only bridge. The intent remains durable on any failure.
  * It does not provide exclusive SAF creation or atomic publication. */
-class SafJournalAppend(private val context: Context) {
+class SafJournalAppend(private val context: Context,
+                       private val databaseFile: File = context.getDatabasePath("drivesync_history.sqlite")) {
     private data class Pending(val root: String, val document: String,
                                val stageKey: String, val hash: String, val size: Long)
 
@@ -16,6 +18,9 @@ class SafJournalAppend(private val context: Context) {
                offset: Long, expectedSize: Long, cancelled: () -> Boolean = { false }): Long {
         require(pairId.isNotEmpty() && operationId.matches(Regex("^[a-f0-9]{32}$")))
         require(offset >= 0 && expectedSize >= offset)
+        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            "Funzione disponibile solo per prove"
+        }
         return ProcessFileLock.runWithLease(token) {
             check(!cancelled()) { "Operazione interrotta" }
             val before = load(pairId, path, operationId)
@@ -38,7 +43,12 @@ class SafJournalAppend(private val context: Context) {
     }
 
     private fun load(pairId: String, path: String, operationId: String): Pending {
-        val file = context.getDatabasePath("drivesync_history.sqlite")
+        val file = databaseFile.canonicalFile
+        val production = context.getDatabasePath("drivesync_history.sqlite").canonicalFile
+        check(file == production || (file.parentFile == context.cacheDir.canonicalFile &&
+            file.name.startsWith("drivesync-probe-") && file.name.endsWith(".sqlite"))) {
+            "Registro non valido"
+        }
         check(file.isFile) { "Registro non disponibile" }
         return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("""
