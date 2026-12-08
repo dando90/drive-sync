@@ -15,7 +15,7 @@ class SqliteSyncHistory implements HistoryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 4,
+      version: 5,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -29,12 +29,13 @@ class SqliteSyncHistory implements HistoryStore {
     await createRunLeaseSchema(database);
     await createDownloadJournalSchema(database);
     await createDownloadSourceSchema(database);
+    await createDownloadCreationAttemptSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 4,
+    int newVersion = 5,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -42,6 +43,15 @@ class SqliteSyncHistory implements HistoryStore {
     }
     if (oldVersion < 4 && newVersion >= 4) {
       await createDownloadSourceSchema(database);
+    }
+    if (oldVersion < 5 && newVersion >= 5) {
+      await createDownloadCreationAttemptSchema(database);
+      // Older creating rows may already have reached the provider. Treat all
+      // as attempted; migration must never authorize an automatic retry.
+      await database.execute('''
+        INSERT INTO download_creation_attempts (operation_id)
+        SELECT operation_id FROM download_publications WHERE phase = 'creating'
+      ''');
     }
   }
 
@@ -98,6 +108,14 @@ class SqliteSyncHistory implements HistoryStore {
       fingerprint TEXT NOT NULL,
       size INTEGER NOT NULL CHECK (size >= 0),
       modified INTEGER NOT NULL
+    )
+  ''');
+
+  static Future<void> createDownloadCreationAttemptSchema(
+    DatabaseExecutor database,
+  ) => database.execute('''
+    CREATE TABLE download_creation_attempts (
+      operation_id TEXT PRIMARY KEY NOT NULL
     )
   ''');
 

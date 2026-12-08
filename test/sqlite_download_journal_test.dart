@@ -85,6 +85,83 @@ void main() {
     );
   });
 
+  test('creation can be claimed only once even after reopening', () async {
+    var journal = SqliteDownloadJournal(db);
+    await journal.prepareRecoverable(prepared(), source());
+    await journal.advance(current: prepared(), nextPhase: 'creating');
+    final creating = (await journal.load('pair', 'folder/file.txt'))!;
+    await journal.claimCreation(creating);
+    await db.close();
+    db = await databaseFactoryFfi.openDatabase(
+      dbPath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    journal = SqliteDownloadJournal(db);
+    await expectLater(
+      journal.claimCreation(creating),
+      throwsA(isA<DatabaseException>()),
+    );
+    expect((await journal.load('pair', 'folder/file.txt'))!.phase, 'creating');
+  });
+
+  test(
+    'version four upgrade conservatively marks existing creating intent as attempted',
+    () async {
+      final oldPath = path.join(dir.path, 'v4.sqlite');
+      var old = await databaseFactoryFfi.openDatabase(
+        oldPath,
+        options: OpenDatabaseOptions(
+          version: 4,
+          singleInstance: false,
+          onCreate: (db, _) async {
+            await SqliteSyncHistory.createHistorySchema(db);
+            await SqliteSyncHistory.createRunLeaseSchema(db);
+            await SqliteSyncHistory.createDownloadJournalSchema(db);
+            await SqliteSyncHistory.createDownloadSourceSchema(db);
+          },
+        ),
+      );
+      await SqliteSyncHistory(old).save('pair', {
+        'preserved': PreviousVersions(
+          local: FileVersion(
+            fingerprint: 'existing',
+            modifiedAt: DateTime.utc(2025),
+          ),
+        ),
+      });
+      final oldJournal = SqliteDownloadJournal(old);
+      await oldJournal.prepareRecoverable(prepared(), source());
+      await oldJournal.advance(current: prepared(), nextPhase: 'creating');
+      await old.close();
+      old = await databaseFactoryFfi.openDatabase(
+        oldPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          singleInstance: false,
+          onUpgrade: (db, from, to) =>
+              SqliteSyncHistory.upgradeSchema(db, from, to),
+        ),
+      );
+      final journal = SqliteDownloadJournal(old);
+      final creating = (await journal.load('pair', 'folder/file.txt'))!;
+      await expectLater(
+        journal.claimCreation(creating),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(
+        (await journal.loadSource(creating))!.fingerprint,
+        source().fingerprint,
+      );
+      expect(
+        (await SqliteSyncHistory(
+          old,
+        ).load('pair'))['preserved']!.local!.fingerprint,
+        'existing',
+      );
+      await old.close();
+    },
+  );
+
   test(
     'refuses duplicate intent, stale transitions and unsafe paths',
     () async {

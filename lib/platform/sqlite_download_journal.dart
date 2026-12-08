@@ -233,6 +233,36 @@ class SqliteDownloadJournal {
     });
   }
 
+  /// Irrevocably reserve the single provider creation attempt. If the process
+  /// stops after this commit, the result is uncertain and requires recovery;
+  /// neither elapsed time nor an absent file authorizes an automatic retry.
+  Future<void> claimCreation(DownloadPublication current) async {
+    _validate(current);
+    if (current.phase != 'creating') throw StateError('Creazione non pronta');
+    await database.transaction((txn) async {
+      final rows = await txn.query(
+        'download_publications',
+        columns: ['operation_id'],
+        where:
+            'pair_id = ? AND path = ? AND operation_id = ? AND phase = ? AND stage_key = ? AND root_id = ? AND document_id IS NULL',
+        whereArgs: [
+          current.pairId,
+          current.path,
+          current.operationId,
+          'creating',
+          current.stageKey,
+          current.rootId,
+        ],
+      );
+      if (rows.length != 1 || await _loadSource(txn, current) == null) {
+        throw StateError('Operazione download cambiata');
+      }
+      await txn.insert('download_creation_attempts', {
+        'operation_id': current.operationId,
+      });
+    });
+  }
+
   /// Call only after both endpoints and the published identity were verified.
   /// History insertion and removal of the recovery intent are one transaction.
   /// The verified private stage is cleaned up separately after this succeeds.
@@ -272,6 +302,11 @@ class SqliteDownloadJournal {
       if (removed != 1) throw StateError('Operazione download cambiata');
       await txn.delete(
         'download_publication_sources',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      );
+      await txn.delete(
+        'download_creation_attempts',
         where: 'operation_id = ?',
         whereArgs: [current.operationId],
       );
