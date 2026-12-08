@@ -75,7 +75,10 @@ class MainActivity : FlutterActivity() {
                             if (token == null) {
                                 issue = "busy"
                             } else {
-                                SafAppendWriteProbe(this).run(Uri.parse(rawUri), name)
+                                ProcessFileLock.runWithLease(token) {
+                                    SafAppendWriteProbe(this).run(Uri.parse(rawUri), name)
+                                    true
+                                }
                                 passed = true
                             }
                         } catch (_: ProbeFolderNotEmpty) {

@@ -22,10 +22,35 @@ public final class ProcessFileLock {
         final RandomAccessFile file;
         final FileLock lock;
         final String token;
+        boolean active;
         Held(RandomAccessFile file, FileLock lock, String token) {
             this.file = file;
             this.lock = lock;
             this.token = token;
+        }
+    }
+
+    @FunctionalInterface
+    public interface LeaseWork<T> {
+        T run() throws Exception;
+    }
+
+    /** Pins an owned lease for one native operation without blocking the UI.
+     * A concurrent release fails closed and must be retried after work ends. */
+    public static <T> T runWithLease(String token, LeaseWork<T> work) throws Exception {
+        synchronized (ProcessFileLock.class) {
+            if (held == null || token == null || !held.token.equals(token) ||
+                    !held.lock.isValid() || held.active) {
+                throw new IllegalStateException("Run lease unavailable");
+            }
+            held.active = true;
+        }
+        try {
+            return work.run();
+        } finally {
+            synchronized (ProcessFileLock.class) {
+                held.active = false;
+            }
         }
     }
 
@@ -57,7 +82,7 @@ public final class ProcessFileLock {
     }
 
     public static synchronized boolean release(String token) throws IOException {
-        if (held == null || token == null || !held.token.equals(token)) return false;
+        if (held == null || token == null || !held.token.equals(token) || held.active) return false;
         // If a release or close fails, retain the in-process owner and block new
         // runs. Retrying is safe even if release already invalidated the lock.
         if (held.lock.isValid()) held.lock.release();
