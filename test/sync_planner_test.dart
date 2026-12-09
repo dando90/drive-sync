@@ -172,6 +172,37 @@ void main() {
       SyncAction.download,
     );
   });
+  test(
+    'uno storico con un solo lato applica sempre le regole del primo avvio',
+    () {
+      for (final direction in SyncDirection.values) {
+        for (final previous in [
+          PreviousVersions(local: old),
+          PreviousVersions(cloud: old),
+        ]) {
+          for (final local in [null, old, newer]) {
+            for (final cloud in [null, old, newer]) {
+              expect(
+                planner.decide(
+                  direction: direction,
+                  local: local,
+                  cloud: cloud,
+                  previous: previous,
+                ),
+                planner.decide(
+                  direction: direction,
+                  local: local,
+                  cloud: cloud,
+                ),
+                reason:
+                    'Una copia non condivisa non autorizza eliminazioni o sovrascritture',
+              );
+            }
+          }
+        }
+      }
+    },
+  );
   test('vince la modifica più recente, parità segnalata', () {
     expect(
       planner.decide(

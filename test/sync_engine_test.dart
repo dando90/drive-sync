@@ -123,6 +123,44 @@ void main() {
   });
 
   test(
+    'one-sided history never deletes an independently present file',
+    () async {
+      final old = FileVersion(
+        fingerprint: 'original',
+        modifiedAt: DateTime.utc(2024),
+      );
+      history.histories['1'] = {'a': PreviousVersions(local: old)};
+      cloud.files['a'] = 'original';
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      expect(report.completed, 0);
+      expect(cloud.files['a'], 'original');
+      expect(local.files, isEmpty);
+    },
+  );
+
+  test(
+    'one-sided history with both files absent completes without deleting',
+    () async {
+      final old = FileVersion(
+        fingerprint: 'original',
+        modifiedAt: DateTime.utc(2024),
+      );
+      history.histories['1'] = {'a': PreviousVersions(local: old)};
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(report.completed, 0);
+      expect(history.histories['1'], isEmpty);
+    },
+  );
+
+  test(
     'a directory replacing a tracked file is a conflict, not a deletion',
     () async {
       local.files['a'] = 'original';

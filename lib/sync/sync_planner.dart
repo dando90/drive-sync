@@ -52,6 +52,12 @@ class SyncPlanner {
         throw const FormatException('Impronta del file non disponibile');
       }
     }
+    // A one-sided entry cannot establish that the other copy ever existed.
+    // Apply first-run rules so it cannot authorize a propagated deletion.
+    if (previous != null &&
+        (previous.local == null || previous.cloud == null)) {
+      previous = null;
+    }
     final localChanged = !_same(local, previous?.local);
     final cloudChanged = !_same(cloud, previous?.cloud);
     if (previous == null) {
@@ -74,15 +80,6 @@ class SyncPlanner {
         previous.cloud != null &&
         !_same(previous.local, previous.cloud)) {
       return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
-    }
-    // A one-sided historical entry is not a common verified baseline. If the
-    // other side later gains a different file, do not overwrite either copy.
-    if (local != null &&
-        cloud != null &&
-        !_same(local, cloud) &&
-        ((previous.local == null && previous.cloud != null) ||
-            (previous.cloud == null && previous.local != null))) {
-      return SyncAction.conflict;
     }
     if (direction == SyncDirection.localToCloud) {
       if (!localChanged) return SyncAction.none;
