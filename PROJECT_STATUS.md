@@ -1,4 +1,4 @@
-# Stato del progetto — 8 dicembre 2026
+# Stato del progetto — 9 dicembre 2026
 
 Promemoria per riprendere il lavoro: verificare sempre `git status`, gli ultimi commit e i test.
 
@@ -42,7 +42,9 @@ Preparato un collegamento sperimentale fra blocco Android, registro SQLite e scr
 
 La diagnostica è stata estesa per usare `SafJournalAppend` su un registro SQLite temporaneo isolato e una cartella di test vuota: verifica il rifiuto di un token di blocco non valido, di una posizione errata, di una fase errata e di una sorgente mancante, quindi completa due blocchi e confronta i dati. Non modifica il registro delle coppie dell'utente, non simula l'uccisione del processo né altre app concorrenti e non abilita il download. Analisi e 8 test Flutter mirati passati; una prima compilazione Kotlin ha segnalato tipi non espliciti, corretti prima della build debug riuscita. APK `build/app/outputs/flutter-apk/drivesync-registro-saf-debug.apk`: firma verificata uguale a `drivesync-ripresa-saf-debug.apk`. L'utente riferisce sul Pixel «Prova di scrittura e ripresa riuscita».
 
-Successivamente è stata preparata una protezione sperimentale contro la ripetizione della creazione SAF dopo una risposta incerta: lo schema SQLite versione 5 registra il tentativo prima della chiamata al provider e, nella migrazione, considera già tentate le operazioni precedenti in fase `creating`. In caso di interruzione può essere necessario un recupero manuale; il registro non rende atomica la creazione SAF e non impedisce modifiche da altre app. Il ponte nativo e la diagnostica ampliata non sono ancora collegati al download reale né verificati sul Pixel. Analisi, 33 test Flutter mirati e compilazione Kotlin/Java Android riusciti. L'immagine Android per un eventuale emulatore è in download nel volume SDK Docker; l'avvio senza accelerazione hardware resta da verificare.
+Successivamente è stata preparata una protezione sperimentale contro la ripetizione della creazione SAF dopo una risposta incerta: lo schema SQLite versione 5 registra il tentativo prima della chiamata al provider e, nella migrazione, considera già tentate le operazioni precedenti in fase `creating`. In caso di interruzione può essere necessario un recupero manuale; il registro non rende atomica la creazione SAF e non impedisce modifiche da altre app. Il ponte nativo e la diagnostica ampliata non sono ancora collegati al download reale né verificati sul Pixel. Analisi, 33 test Flutter mirati e compilazione Kotlin/Java Android riusciti.
+
+Il 9 dicembre l'immagine Android 35 con Google APIs risulta installata nel volume SDK. È stato avviato un emulatore senza accelerazione KVM: il processo parte, ma al primo controllo il dispositivo risulta ancora offline e l'avvio completo non è verificato. Una build diagnostica aggiornata è in corso; nessuna prova sull'emulatore è ancora riuscita.
 
 Un ulteriore test Flutter con canali simulati verifica che la creazione sperimentale riceva il token del blocco e l'identificativo della coppia corretti e non possa essere invocata dopo il rilascio del blocco. I quattro test mirati del blocco e della creazione sono passati; non sostituiscono una prova del ponte nativo sul dispositivo.
 
