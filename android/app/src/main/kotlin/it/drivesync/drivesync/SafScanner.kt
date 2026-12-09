@@ -8,7 +8,7 @@ import java.security.MessageDigest
 
 /** Produces a complete read-only inventory or throws. */
 class SafScanner(private val resolver: ContentResolver) {
-    private data class Directory(val id: String, val prefix: String)
+    private data class Directory(val id: String, val prefix: String, val expectedName: String? = null)
 
     fun scan(tree: Uri, targetFile: String? = null, allowMissing: Boolean = false): List<Map<String, Any>> {
         require(!allowMissing || targetFile != null) { "Percorso richiesto" }
@@ -18,7 +18,10 @@ class SafScanner(private val resolver: ContentResolver) {
         val result = mutableListOf<Map<String, Any>>()
         val pending = ArrayDeque<Directory>()
         val visited = mutableSetOf<String>()
-        pending.add(Directory(DocumentsContract.getTreeDocumentId(tree), ""))
+        val root = Directory(DocumentsContract.getTreeDocumentId(tree), "")
+        verifyDirectory(tree, root)
+        pending.add(root)
+        val scanned = mutableListOf<Directory>()
         while (pending.isNotEmpty()) {
             val directory = pending.removeLast()
             check(visited.add(directory.id)) { "Ciclo nelle cartelle" }
@@ -51,7 +54,7 @@ class SafScanner(private val resolver: ContentResolver) {
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         check(targetFile == null || path != targetFile) { "Il percorso è una cartella" }
                         if (targetFile == null) result.add(mapOf("type" to "directory", "path" to path))
-                        pending.add(Directory(id, "$path/"))
+                        pending.add(Directory(id, "$path/", name))
                         continue
                     }
                     check(targetFile == null || path == targetFile) { "Un componente del percorso non è una cartella" }
@@ -90,9 +93,38 @@ class SafScanner(private val resolver: ContentResolver) {
                 }
                 rows.requireComplete()
             }
+            scanned.add(directory)
         }
+        for (directory in scanned.asReversed()) verifyDirectory(tree, directory)
         if (targetFile != null && !allowMissing) check(result.size == 1) { "File locale non trovato" }
         return result
+    }
+
+    /** A successful empty children query does not prove a directory exists. */
+    private fun verifyDirectory(tree: Uri, directory: Directory) {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, directory.id)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_FLAGS)
+        val cursor = resolver.query(uri, columns, null, null, null)
+            ?: throw IllegalStateException("Cartella locale non disponibile")
+        cursor.use { rows ->
+            rows.requireComplete()
+            check(rows.moveToFirst() &&
+                rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID) == directory.id &&
+                rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE) == DocumentsContract.Document.MIME_TYPE_DIR &&
+                (directory.expectedName == null || rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME) == directory.expectedName)) {
+                "Cartella locale non verificabile"
+            }
+            val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+            check(flagsIndex >= 0 && !rows.isNull(flagsIndex) &&
+                rows.getInt(flagsIndex) and (DocumentsContract.Document.FLAG_PARTIAL or DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT) == 0) {
+                "Cartella locale non disponibile completamente"
+            }
+            check(!rows.moveToNext()) { "Metadati cartella ambigui" }
+            rows.requireComplete()
+        }
     }
 
     private fun Cursor.requiredString(column: String): String {
