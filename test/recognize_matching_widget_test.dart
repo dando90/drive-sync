@@ -76,6 +76,120 @@ class PreviewVault extends Fake implements SecretVault {
 }
 
 void main() {
+  for (final interruption in ['network', 'background']) {
+    testWidgets(
+      'interruption during matching does not save history: $interruption',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        SharedPreferences.setMockInitialValues({
+          'google_web_client_id': '123-client.apps.googleusercontent.com',
+        });
+        final network = PreviewNetwork();
+        final history = PreviewHistory();
+        final guard = PreviewGuard();
+        final started = Completer<void>();
+        final release = Completer<void>();
+        var blockRequest = false;
+        http.Client client() => MockClient((request) async {
+          if (blockRequest) {
+            blockRequest = false;
+            started.complete();
+            await release.future;
+            throw http.RequestAbortedException(request.url);
+          }
+          if (request.url.path == '/drive/v3/files/drive') {
+            return http.Response(
+              '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+              200,
+            );
+          }
+          if (request.url.path == '/drive/v3/files') {
+            return http.Response(
+              jsonEncode({
+                'files': [
+                  {
+                    'id': 'file-id',
+                    'name': 'demo.txt',
+                    'mimeType': 'text/plain',
+                    'modifiedTime': '2025-01-01T00:00:00Z',
+                    'size': '1',
+                    'sha256Checksum': 'a' * 64,
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          throw StateError('unexpected request');
+        });
+        final services = PlatformServices(
+          local: probe.TestFolders(),
+          network: network,
+          auth: PreviewAuth(),
+          openHistory: () async => history,
+          runGuard: guard,
+          vault: PreviewVault(),
+          displayAwake: probe.TestDisplay(),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SyncPreviewPage(
+              pair: const FolderPair(
+                id: 'pair',
+                localTreeUri: 'content://tree/local',
+                driveFolderId: 'drive',
+                driveAccountId: 'account',
+                direction: SyncDirection.bidirectional,
+              ),
+              defaultNetwork: NetworkPolicy.wifiOnly,
+              services: services,
+              driveClientFactory: client,
+            ),
+          ),
+        );
+        network.events.add(NetworkKind.wifi);
+        await tester.pump();
+        await tester.tap(find.text('Accedi e calcola anteprima'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Riconosci file già identici'),
+          120,
+        );
+        await tester.ensureVisible(find.text('Riconosci file già identici'));
+        blockRequest = true;
+        await tester.tap(find.text('Riconosci file già identici'));
+        await tester.pump();
+        expect(started.isCompleted, isTrue);
+        if (interruption == 'network') {
+          network.events.add(NetworkKind.mobile);
+        } else {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+        }
+        await tester.pump();
+        release.complete();
+        await tester.pumpAndSettle();
+        expect(history.entries, isEmpty);
+        expect(guard.busy, isFalse);
+        if (interruption == 'background') {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+        expect(
+          find.textContaining('Nuove corrispondenze registrate'),
+          findsNothing,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await network.events.close();
+      },
+    );
+  }
+
   testWidgets(
     'recognizes identical files only after the user starts the operation',
     (tester) async {
