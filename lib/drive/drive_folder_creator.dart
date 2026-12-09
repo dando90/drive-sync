@@ -6,7 +6,7 @@ import '../sync/run_guard.dart';
 import 'drive_id_reservations.dart';
 import 'drive_lookup.dart';
 
-/// Creates or reuses a single folder; this component is not connected to UI.
+/// Creates or reuses a single folder for the manual upload flow.
 /// A stable reserved ID prevents retrying a lost response with a different ID.
 class DriveFolderCreator {
   DriveFolderCreator({
@@ -82,10 +82,12 @@ class DriveFolderCreator {
           networkPermitted: networkPermitted,
         );
         checkNetwork();
+        final requestHeaders = await headers();
+        checkNetwork();
         final response = await client.post(
           Uri.https('www.googleapis.com', '/drive/v3/files', {'fields': 'id'}),
           headers: {
-            ...await headers(),
+            ...requestHeaders,
             'Content-Type': 'application/json; charset=UTF-8',
           },
           body: jsonEncode({

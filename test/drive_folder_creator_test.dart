@@ -192,4 +192,24 @@ void main() {
     await expectLater(run(), throwsStateError);
     expect(remote.creates, 0);
   });
+  test(
+    'does not create when permission changes while preparing headers',
+    () async {
+      var allowed = true;
+      creator = DriveFolderCreator(
+        client: remote.client,
+        headers: () async {
+          allowed = false;
+          return {};
+        },
+        lookup: creator.lookup,
+        ids: creator.ids,
+        guard: guard,
+      );
+      await expectLater(run(allowed: () => allowed), throwsStateError);
+      expect(remote.creates, 0);
+      expect(vault.values, isNotEmpty);
+      expect(guard.held, isFalse);
+    },
+  );
 }

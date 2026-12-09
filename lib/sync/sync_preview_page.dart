@@ -554,7 +554,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           'L’account scelto è diverso da quello associato alla coppia',
         );
       }
-      if (!_allowed) throw StateError('Rete non consentita');
+      bool previewAllowed() =>
+          _allowed && _signIn.accountId == widget.pair.driveAccountId;
+      if (!previewAllowed()) throw StateError('Rete o account non consentiti');
       if (!mounted) return;
       final openedHistory = await _services.openHistory();
       history = openedHistory;
@@ -568,7 +570,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final inventory = DriveInventory(
         client: client,
         headers: _signIn.headers,
-        networkPermitted: () => _allowed,
+        networkPermitted: previewAllowed,
       );
       final resolver = DriveChecksumResolver(
         client: client,
@@ -583,7 +585,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         DriveLookup(
           client: client,
           headers: _signIn.headers,
-          networkPermitted: () => _allowed,
+          networkPermitted: previewAllowed,
         ),
       );
       final preview = SyncPreview(
@@ -598,7 +600,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           final canonicalParent = await pathResolver.resolve(
             rootId: widget.pair.driveFolderId,
             relativePath: parentPath,
-            networkPermitted: () => _allowed,
+            networkPermitted: previewAllowed,
           );
           if (canonicalParent == null) return false;
           final identity = newUploadIdentity(
@@ -614,8 +616,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final result = await preview.inspect(
         pairId: widget.pair.id,
         direction: widget.pair.direction,
-        networkPermitted: () => _allowed,
+        networkPermitted: previewAllowed,
       );
+      if (!previewAllowed()) throw StateError('Rete o account non consentiti');
       if (mounted) setState(() => _result = result);
     } catch (error) {
       if (mounted) {
