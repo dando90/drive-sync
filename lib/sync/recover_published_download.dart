@@ -50,7 +50,7 @@ class RecoverPublishedDownload {
 
   Future<void> run({
     required PublishedDownload record,
-    required String currentAccountId,
+    required String? Function() currentAccountId,
     required bool Function() permitted,
     required Future<RecoveredFile> Function(PublishedDownload) inspectLocal,
     required Future<RecoveredFile> Function(PublishedDownload) inspectRemote,
@@ -66,7 +66,6 @@ class RecoverPublishedDownload {
           record.remoteParent,
           record.remoteId,
         ].any((s) => s.isEmpty) ||
-        record.accountId != currentAccountId ||
         record.size < 0 ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(record.remoteVersion.fingerprint) ||
         record.path.contains(r'\') ||
@@ -75,6 +74,9 @@ class RecoverPublishedDownload {
     }
     void checkNetwork() {
       if (!permitted()) throw StateError('Rete non consentita');
+      if (currentAccountId() != record.accountId) {
+        throw StateError('Account Google non corrispondente alla coppia');
+      }
     }
 
     checkNetwork();

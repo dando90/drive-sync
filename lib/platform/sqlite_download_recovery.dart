@@ -13,7 +13,7 @@ class SqliteDownloadRecovery {
   Future<void> run({
     required String pairId,
     required String path,
-    required String currentAccountId,
+    required String? Function() currentAccountId,
     required bool Function() permitted,
     required Future<RecoveredFile> Function(PublishedDownload) inspectLocal,
     required Future<RecoveredFile> Function(PublishedDownload) inspectRemote,

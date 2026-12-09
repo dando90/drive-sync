@@ -24,6 +24,8 @@ void main() {
   var changeJournal = false;
   var localId = 'local-id';
   var remoteId = 'remote';
+  var currentAccount = 'account';
+  var changeAccount = false;
 
   setUp(() async {
     db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
@@ -86,6 +88,8 @@ void main() {
     changeJournal = false;
     localId = 'local-id';
     remoteId = 'remote';
+    currentAccount = 'account';
+    changeAccount = false;
   });
   tearDown(() async => db.close());
 
@@ -93,7 +97,7 @@ void main() {
       SqliteDownloadRecovery(journal: journal, guard: guard).run(
         pairId: 'pair',
         path: 'file.txt',
-        currentAccountId: account,
+        currentAccountId: () => account == 'account' ? currentAccount : account,
         permitted: () => permitted,
         inspectLocal: (r) async {
           expect(r.localRoot, 'local-root');
@@ -114,6 +118,7 @@ void main() {
           expect(r.remoteRoot, 'remote-root');
           expect(r.remoteParent, 'remote-parent');
           remoteCalls++;
+          if (changeAccount) currentAccount = 'other';
           if (dropNetwork) permitted = false;
           if (changeJournal && remoteCalls == 2) {
             await db.update(
@@ -145,6 +150,15 @@ void main() {
     expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
     expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
   });
+  test(
+    'account change during recovery keeps intent and history intact',
+    () async {
+      changeAccount = true;
+      await expectLater(run(), throwsStateError);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+    },
+  );
   test('local change during recovery keeps intent', () async {
     mutateLocal = true;
     await expectLater(run(), throwsStateError);
@@ -169,7 +183,7 @@ void main() {
     expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
   });
   test('wrong account and denied network never inspect or commit', () async {
-    await expectLater(run(account: 'other'), throwsFormatException);
+    await expectLater(run(account: 'other'), throwsStateError);
     permitted = false;
     await expectLater(run(), throwsStateError);
     expect(localCalls, 0);

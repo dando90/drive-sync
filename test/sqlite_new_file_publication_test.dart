@@ -219,7 +219,7 @@ void main() {
     await SqliteDownloadRecovery(journal: journal, guard: MemoryGuard()).run(
       pairId: 'pair',
       path: 'file.txt',
-      currentAccountId: 'account',
+      currentAccountId: () => 'account',
       permitted: () => true,
       inspectLocal: (_) async {
         final item = destination.snapshot();
