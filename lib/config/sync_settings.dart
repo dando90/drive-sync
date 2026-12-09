@@ -1,4 +1,16 @@
+import 'dart:math';
+
 import '../sync/sync_planner.dart';
+
+/// A fresh pair must not accidentally inherit a deleted pair's history if the
+/// wall clock changes or a timestamp is reused.
+String newFolderPairId() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
 
 /// Persistent configuration only; OAuth credentials and access tokens never
 /// belong in this object.

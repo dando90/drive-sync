@@ -5,6 +5,11 @@ import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('new pairs receive distinct identifiers independently of the clock', () {
+    final identifiers = List.generate(100, (_) => newFolderPairId());
+    expect(identifiers.toSet(), hasLength(identifiers.length));
+    expect(identifiers, everyElement(matches(RegExp(r'^[0-9a-f]{32}$'))));
+  });
   test('configuration round trip keeps pair override', () {
     const settings = SyncSettings(
       defaultNetwork: NetworkPolicy.wifiOnly,

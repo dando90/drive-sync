@@ -480,7 +480,7 @@ class _PairEditorState extends State<PairEditor> {
                             widget.initial!.driveAccountId == _driveAccountId &&
                             widget.initial!.direction == _direction
                         ? widget.initial!.id
-                        : DateTime.now().microsecondsSinceEpoch.toString(),
+                        : newFolderPairId(),
                     localTreeUri: _local!,
                     driveFolderId: _drive!.id,
                     driveAccountId: _driveAccountId,
