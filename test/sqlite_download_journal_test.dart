@@ -104,6 +104,39 @@ void main() {
     expect((await journal.load('pair', 'folder/file.txt'))!.phase, 'creating');
   });
 
+  test(
+    'cannot replace the created document when starting publication',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepareRecoverable(prepared(), source());
+      await journal.advance(current: prepared(), nextPhase: 'creating');
+      final creating = (await journal.load('pair', 'folder/file.txt'))!;
+      await journal.advance(
+        current: creating,
+        nextPhase: 'created',
+        documentId: 'original',
+      );
+      final created = (await journal.load('pair', 'folder/file.txt'))!;
+
+      await expectLater(
+        journal.advance(
+          current: created,
+          nextPhase: 'publishing',
+          documentId: 'different',
+        ),
+        throwsFormatException,
+      );
+      final unchanged = (await journal.load('pair', 'folder/file.txt'))!;
+      expect(unchanged.phase, 'created');
+      expect(unchanged.documentId, 'original');
+      await journal.advance(current: unchanged, nextPhase: 'publishing');
+      expect(
+        (await journal.load('pair', 'folder/file.txt'))!.documentId,
+        'original',
+      );
+    },
+  );
+
   test('concurrent connections cannot both claim creation', () async {
     final journal = SqliteDownloadJournal(db);
     await journal.prepareRecoverable(prepared(), source());

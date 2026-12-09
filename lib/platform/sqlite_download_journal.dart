@@ -203,6 +203,7 @@ class SqliteDownloadJournal {
         (current.phase == 'publishing' && nextPhase == 'published');
     final nextDocument = documentId ?? current.documentId;
     if (!valid ||
+        (current.phase == 'created' && nextDocument != current.documentId) ||
         (nextPhase == 'creating' && nextDocument != null) ||
         (nextPhase != 'creating' &&
             (nextDocument == null || nextDocument.isEmpty))) {
