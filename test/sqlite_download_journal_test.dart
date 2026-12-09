@@ -104,6 +104,33 @@ void main() {
     expect((await journal.load('pair', 'folder/file.txt'))!.phase, 'creating');
   });
 
+  test('concurrent connections cannot both claim creation', () async {
+    final journal = SqliteDownloadJournal(db);
+    await journal.prepareRecoverable(prepared(), source());
+    await journal.advance(current: prepared(), nextPhase: 'creating');
+    final creating = (await journal.load('pair', 'folder/file.txt'))!;
+    final otherDb = await databaseFactoryFfi.openDatabase(
+      dbPath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    addTearDown(otherDb.close);
+    Future<bool> claim(SqliteDownloadJournal candidate) async {
+      try {
+        await candidate.claimCreation(creating);
+        return true;
+      } on DatabaseException {
+        return false;
+      }
+    }
+
+    final outcomes = await Future.wait([
+      claim(journal),
+      claim(SqliteDownloadJournal(otherDb)),
+    ]);
+    expect(outcomes.where((success) => success), hasLength(1));
+    expect((await journal.load('pair', 'folder/file.txt'))!.phase, 'creating');
+  });
+
   test(
     'version four upgrade conservatively marks existing creating intent as attempted',
     () async {
