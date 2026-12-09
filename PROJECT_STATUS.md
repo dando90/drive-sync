@@ -59,6 +59,8 @@ Il 9 dicembre l'immagine Android 35 con Google APIs risulta installata nel volum
 
 Preparato l'APK diagnostico `build/app/outputs/flutter-apk/drivesync-creazione-sicura-debug.apk`, con firma verificata uguale a `drivesync-registro-saf-debug.apk`. Include la diagnostica ampliata della creazione registrata e del rifiuto di un secondo tentativo, oltre al file di prova leggibile. La prova sul Pixel è ancora da effettuare; il download reale resta disattivato.
 
+Preparato successivamente `build/app/outputs/flutter-apk/drivesync-prova-completa-debug.apk`, che include la stessa diagnostica e raggruppa le modifiche successive a rete, account, selezione Drive e messaggi. Analisi e 274 test Flutter passati, build debug riuscita e firma verificata uguale a `drivesync-registro-saf-debug.apk`. È l'APK più aggiornato per la prossima prova sul Pixel: verificare la diagnostica in una cartella vuota dedicata, la selezione delle cartelle e un caricamento di prova; l'esito è ancora da raccogliere. Non abilitare download, aggiornamenti o cancellazioni reali sulla base di questa build.
+
 La diagnostica genera ora contenuto testuale leggibile ripetuto, mantenendo due blocchi per la prova di ripresa. La build Android è riuscita; la modifica non è ancora stata verificata sul dispositivo.
 
 Un ulteriore test Flutter con canali simulati verifica che la creazione sperimentale riceva il token del blocco e l'identificativo della coppia corretti e non possa essere invocata dopo il rilascio del blocco. I quattro test mirati del blocco e della creazione sono passati; non sostituiscono una prova del ponte nativo sul dispositivo.
