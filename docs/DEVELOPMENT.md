@@ -132,3 +132,11 @@ docker compose run --rm android sh -c 'mkdir -p build/native-append-test && java
 ```
 
 Il test confronta prefissi e letture incomplete senza scrivere sulla destinazione; non verifica i descrittori SAF, le modifiche concorrenti o il comportamento sul dispositivo.
+
+Il confronto degli elenchi locali ha un test JVM senza dipendenze Android:
+
+```sh
+docker compose run --rm android sh -c 'mkdir -p build/native-listing-test && javac -d build/native-listing-test android/app/src/main/java/it/drivesync/drivesync/DirectoryListing.java test/native/DirectoryListingHarness.java && java -cp build/native-listing-test DirectoryListingHarness'
+```
+
+Il test copre cambi d'ordine, aggiunte, rimozioni, rinomine, sostituzioni, tipi diversi e duplicati. Non esegue le query SAF né sostituisce le prove con provider reali.

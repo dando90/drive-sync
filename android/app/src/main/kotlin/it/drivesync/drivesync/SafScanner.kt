@@ -9,7 +9,6 @@ import java.security.MessageDigest
 /** Produces a complete read-only inventory or throws. */
 class SafScanner(private val resolver: ContentResolver) {
     private data class Directory(val id: String, val prefix: String, val expectedName: String? = null)
-    private data class Entry(val id: String, val name: String, val mime: String)
 
     fun scan(tree: Uri, targetFile: String? = null, allowMissing: Boolean = false): List<Map<String, Any>> {
         require(!allowMissing || targetFile != null) { "Percorso richiesto" }
@@ -24,7 +23,7 @@ class SafScanner(private val resolver: ContentResolver) {
         verifyDirectory(tree, root)
         pending.add(root)
         val scanned = mutableListOf<Directory>()
-        val listings = mutableMapOf<String, List<Entry>>()
+        val listings = mutableMapOf<String, DirectoryListing>()
         while (pending.isNotEmpty()) {
             val directory = pending.removeLast()
             check(visited.add(directory.id)) { "Ciclo nelle cartelle" }
@@ -38,7 +37,7 @@ class SafScanner(private val resolver: ContentResolver) {
                 DocumentsContract.Document.COLUMN_FLAGS
             )
             val names = mutableSetOf<String>()
-            val entries = mutableListOf<Entry>()
+            val entries = DirectoryListing()
             val cursor = resolver.query(children, columns, null, null, null)
                 ?: throw IllegalStateException("Impossibile leggere la cartella")
             cursor.use { rows ->
@@ -51,7 +50,7 @@ class SafScanner(private val resolver: ContentResolver) {
                     check(documentIds.add(id)) { "Documento locale duplicato" }
                     require(name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) { "Nome non valido" }
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
-                    entries.add(Entry(id, name, mime))
+                    entries.add(id, name, mime)
                     val path = directory.prefix + name
                     if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
@@ -112,9 +111,8 @@ class SafScanner(private val resolver: ContentResolver) {
     }
 
     /** Recheck each parent listing to detect entries added, removed or moved. */
-    private fun verifyListing(tree: Uri, directory: Directory, expected: List<Entry>) {
-        val seen = mutableSetOf<String>()
-        val actual = mutableListOf<Entry>()
+    private fun verifyListing(tree: Uri, directory: Directory, expected: DirectoryListing) {
+        val actual = DirectoryListing()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -125,16 +123,13 @@ class SafScanner(private val resolver: ContentResolver) {
             rows.requireComplete()
             while (rows.moveToNext()) {
                 val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                check(name.isNotEmpty() && name != "." && name != ".." &&
-                    !name.contains('/') && !name.contains('\\') && seen.add(name)) { "Nome locale non valido o duplicato" }
                 val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                check(id.isNotEmpty() && mime.isNotEmpty()) { "Metadati locali non validi" }
-                actual.add(Entry(id, name, mime))
+                actual.add(id, name, mime)
             }
             rows.requireComplete()
         }
-        check(actual.toSet() == expected.toSet() && actual.size == expected.size) { "Gerarchia locale modificata" }
+        check(expected.sameContents(actual)) { "Gerarchia locale modificata" }
     }
 
     /** A successful empty children query does not prove a directory exists. */
