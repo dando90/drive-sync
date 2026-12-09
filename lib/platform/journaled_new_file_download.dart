@@ -29,20 +29,24 @@ class JournaledNewFileDownload {
   Future<void> run({
     required DownloadPublication intent,
     required DownloadPublicationSource source,
-    required String currentAccountId,
+    required String? Function() currentAccountId,
     required PrivateDownloadStage buffer,
     required bool Function() permitted,
     required Future<void> Function() verifyRemote,
   }) async {
     void check() {
       if (!permitted()) throw StateError('Trasferimento non consentito');
+      if (currentAccountId() != source.accountId) {
+        throw StateError('Account Google non corrispondente alla coppia');
+      }
     }
+
+    bool allowed() => permitted() && currentAccountId() == source.accountId;
 
     final identity = buffer.identity;
     if (intent.phase != 'prepared' ||
         intent.documentId != null ||
         source.accountId.isEmpty ||
-        source.accountId != currentAccountId ||
         identity.key != intent.stageKey ||
         identity.pairId != intent.pairId ||
         identity.destinationRoot != intent.rootId ||
@@ -106,7 +110,7 @@ class JournaledNewFileDownload {
         expectedSize: source.size,
         sha256: source.fingerprint,
         buffer: buffer,
-        networkPermitted: permitted,
+        networkPermitted: allowed,
         verifyRemote: verifyRemote,
       );
       check();
@@ -120,7 +124,7 @@ class JournaledNewFileDownload {
               path: intent.path,
               accountId: source.accountId,
               verifiedSource: file,
-              permitted: permitted,
+              permitted: allowed,
               verifyRemote: verifyRemote,
             ),
       );

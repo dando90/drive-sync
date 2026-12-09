@@ -84,6 +84,7 @@ void main() {
     http.Client client, {
     Future<void> Function()? verify,
     bool Function()? allowed,
+    String? Function()? account,
   }) =>
       JournaledNewFileDownload(
         guard: guard,
@@ -93,7 +94,7 @@ void main() {
       ).run(
         intent: intent,
         source: source,
-        currentAccountId: 'account',
+        currentAccountId: account ?? () => 'account',
         buffer: buffer,
         permitted: allowed ?? () => true,
         verifyRemote: verify ?? () async {},
@@ -171,6 +172,23 @@ void main() {
     );
     expect(destination.bytes, [42]);
     expect(await journal.load('pair', 'file.txt'), isNull);
+  });
+
+  test('account change during transfer prevents publication', () async {
+    var account = 'account';
+    await expectLater(
+      run(
+        MockClient((_) async {
+          account = 'other';
+          return http.Response.bytes([97, 98, 99], 200);
+        }),
+        account: () => account,
+      ),
+      throwsStateError,
+    );
+    expect(destination.createCalls, 0);
+    expect((await journal.load('pair', 'file.txt'))!.phase, 'prepared');
+    expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
   });
 
   test(
@@ -281,7 +299,7 @@ void main() {
       ).run(
         intent: intent,
         source: source,
-        currentAccountId: account,
+        currentAccountId: () => account,
         buffer: PrivateDownloadStage(directory: directory, identity: identity),
         permitted: () => true,
         verifyRemote: verify,
