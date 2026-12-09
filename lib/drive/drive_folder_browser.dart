@@ -18,6 +18,9 @@ class DriveFolderBrowser {
   final Future<Map<String, String>> Function() headers;
 
   Future<List<DriveFolder>> listChildren(String parentId) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(parentId)) {
+      throw const FormatException('ID cartella Drive non valido');
+    }
     final result = <DriveFolder>[];
     final seenIds = <String>{};
     String? token;
@@ -63,6 +66,26 @@ class DriveFolderBrowser {
       }
       token = next as String?;
     } while (token != null);
+    final response = await client.get(
+      Uri.https('www.googleapis.com', '/drive/v3/files/$parentId', {
+        'fields': 'id,mimeType,trashed',
+      }),
+      headers: await headers(),
+    );
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Cartella Drive non disponibile (HTTP ${response.statusCode})',
+      );
+    }
+    final parent = jsonDecode(response.body);
+    if (parent is! Map<String, dynamic> ||
+        parent['id'] is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(parent['id'] as String) ||
+        (parentId != 'root' && parent['id'] != parentId) ||
+        parent['mimeType'] != 'application/vnd.google-apps.folder' ||
+        parent['trashed'] != false) {
+      throw const FormatException('Cartella Drive non verificabile');
+    }
     return result;
   }
 }

@@ -8,6 +8,12 @@ void main() {
     var calls = 0;
     final client = MockClient((request) async {
       expect(request.headers['Authorization'], 'Bearer test');
+      if (request.url.path == '/drive/v3/files/root') {
+        return http.Response(
+          '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+          200,
+        );
+      }
       calls++;
       if (calls == 1) {
         return http.Response(
@@ -67,12 +73,17 @@ void main() {
     () async {
       var invalid = false;
       final client = MockClient(
-        (_) async => http.Response(
-          invalid
-              ? '{"files":[{"id":"","name":"Cartella"}]}'
-              : '{"files":[{"id":"a","name":"Cartella"},{"id":"b","name":"Cartella"}]}',
-          200,
-        ),
+        (request) async => request.url.path == '/drive/v3/files/root'
+            ? http.Response(
+                '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                200,
+              )
+            : http.Response(
+                invalid
+                    ? '{"files":[{"id":"","name":"Cartella"}]}'
+                    : '{"files":[{"id":"a","name":"Cartella"},{"id":"b","name":"Cartella"}]}',
+                200,
+              ),
       );
       final browser = DriveFolderBrowser(
         client: client,
@@ -83,4 +94,13 @@ void main() {
       await expectLater(browser.listChildren('root'), throwsFormatException);
     },
   );
+  test('empty listing from a missing parent is rejected', () async {
+    final client = MockClient(
+      (request) async => request.url.path == '/drive/v3/files/root'
+          ? http.Response('not found', 404)
+          : http.Response('{"files":[]}', 200),
+    );
+    final browser = DriveFolderBrowser(client: client, headers: () async => {});
+    await expectLater(browser.listChildren('root'), throwsStateError);
+  });
 }

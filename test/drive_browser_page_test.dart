@@ -81,7 +81,16 @@ void main() {
   testWidgets('account change during listing blocks selection', (tester) async {
     final auth = BrowserAuth();
     final response = Completer<http.Response>();
-    final client = MockClient((_) => response.future);
+    final client = MockClient(
+      (request) => request.url.path == '/drive/v3/files/root'
+          ? Future.value(
+              http.Response(
+                '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                200,
+              ),
+            )
+          : response.future,
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: DriveBrowserPage(auth: auth, client: client),
@@ -107,7 +116,14 @@ void main() {
     tester,
   ) async {
     final auth = BrowserAuth();
-    final client = MockClient((_) async => http.Response('{"files":[]}', 200));
+    final client = MockClient(
+      (request) async => request.url.path == '/drive/v3/files/root'
+          ? http.Response(
+              '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+              200,
+            )
+          : http.Response('{"files":[]}', 200),
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: DriveBrowserPage(auth: auth, client: client),
@@ -135,6 +151,13 @@ void main() {
     final auth = BrowserAuth();
     final requests = <String>[];
     final client = MockClient((request) async {
+      if (request.url.path.startsWith('/drive/v3/files/')) {
+        final id = request.url.pathSegments.last;
+        return http.Response(
+          '{"id":"$id","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+          200,
+        );
+      }
       final query = request.url.queryParameters['q']!;
       requests.add(query);
       return http.Response(
