@@ -98,7 +98,6 @@ void main() {
             blockRequest = false;
             started.complete();
             await release.future;
-            throw http.RequestAbortedException(request.url);
           }
           if (request.url.path == '/drive/v3/files/drive') {
             return http.Response(
@@ -170,11 +169,11 @@ void main() {
             AppLifecycleState.paused,
           );
         }
-        await tester.pump();
-        release.complete();
         await tester.pumpAndSettle();
         expect(history.entries, isEmpty);
         expect(guard.busy, isFalse);
+        release.complete();
+        await tester.pump();
         if (interruption == 'background') {
           tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,

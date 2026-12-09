@@ -48,9 +48,27 @@ class PolicyHttpClient extends http.BaseClient {
           ..bodyBytes = request.bodyBytes;
 
     try {
-      final response = await _inner.send(copy);
+      // Some clients or providers can take time to react to cancellation.
+      // Release the caller promptly while still disposing of a late response.
+      final pending = _inner.send(copy).then((response) {
+        if (abort.isCompleted) {
+          unawaited(response.stream.listen(null).cancel().catchError((_) {}));
+          throw http.RequestAbortedException(request.url);
+        }
+        return response;
+      });
+      // Mutating requests retain their caller until the client settles: an
+      // abandoned write could still complete after a new operation starts.
+      final response = request.method == 'GET' || request.method == 'HEAD'
+          ? await Future.any([
+              pending,
+              abort.future.then<http.StreamedResponse>(
+                (_) => throw http.RequestAbortedException(request.url),
+              ),
+            ])
+          : await pending;
       if (abort.isCompleted) {
-        await response.stream.listen(null).cancel();
+        unawaited(response.stream.listen(null).cancel().catchError((_) {}));
         throw http.RequestAbortedException(request.url);
       }
       Stream<List<int>> forward() async* {

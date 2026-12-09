@@ -25,6 +25,75 @@ class LateResponseClient extends http.BaseClient {
 }
 
 void main() {
+  test('a cancelled write remains pending until the client settles', () async {
+    final events = StreamController<NetworkKind>(sync: true);
+    final gate = NetworkGate(events.stream);
+    final inner = LateResponseClient();
+    final client = PolicyHttpClient(inner, gate, NetworkPolicy.wifiOnly, null);
+    events.add(NetworkKind.wifi);
+    var finished = false;
+    final result = client.post(Uri.https('example.com'));
+    final assertion = expectLater(
+      result,
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    result.then<void>(
+      (_) {
+        finished = true;
+      },
+      onError: (Object _, StackTrace __) {
+        finished = true;
+      },
+    );
+    events.add(NetworkKind.mobile);
+    await Future<void>.delayed(Duration.zero);
+    expect(finished, isFalse);
+    inner.ready.complete(http.StreamedResponse(Stream.value([1]), 200));
+    await assertion;
+    client.close();
+    await gate.dispose();
+    await events.close();
+  });
+  for (final interruption in ['network', 'close']) {
+    test(
+      'releases pending callers and disposes a late response on $interruption',
+      () async {
+        final events = StreamController<NetworkKind>(sync: true);
+        final gate = NetworkGate(events.stream);
+        final inner = LateResponseClient();
+        final client = PolicyHttpClient(
+          inner,
+          gate,
+          NetworkPolicy.wifiOnly,
+          null,
+        );
+        events.add(NetworkKind.wifi);
+        final result = client.get(Uri.https('example.com'));
+        final assertion = expectLater(
+          result,
+          throwsA(isA<http.RequestAbortedException>()),
+        );
+        if (interruption == 'network') {
+          events.add(NetworkKind.mobile);
+        } else {
+          client.close();
+        }
+        await assertion.timeout(const Duration(seconds: 2));
+        final cancelled = Completer<void>();
+        final body = StreamController<List<int>>(
+          onCancel: () {
+            cancelled.complete();
+          },
+        );
+        inner.ready.complete(http.StreamedResponse(body.stream, 200));
+        await cancelled.future.timeout(const Duration(seconds: 2));
+        await body.close();
+        client.close();
+        await gate.dispose();
+        await events.close();
+      },
+    );
+  }
   test(
     'rejects a late response even if the network becomes allowed again',
     () async {
