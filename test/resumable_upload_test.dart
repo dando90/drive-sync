@@ -31,6 +31,44 @@ class Sessions implements UploadSessionStore {
 }
 
 void main() {
+  test(
+    'retains the session if Drive reports success before the final chunk',
+    () async {
+      final sessions = Sessions();
+      final progress = <int>[];
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        if (request.method == 'POST') {
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://www.googleapis.com/upload/session'},
+          );
+        }
+        return http.Response('{"id":"file-id"}', 201);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        headers: () async => {},
+        sessions: sessions,
+      );
+      await expectLater(
+        uploader.upload(
+          key: 'key',
+          name: 'file',
+          parentId: 'root',
+          newFileId: 'file-id',
+          source: Source(Uint8List(ResumableDriveUpload.chunkSize + 1)),
+          onProgress: (sent, _) => progress.add(sent),
+        ),
+        throwsStateError,
+      );
+      expect(requests, 2);
+      expect(sessions.session, isNotNull);
+      expect(progress, [0]);
+    },
+  );
   for (final scenario in ['start', 'resume', 'empty', 'chunk']) {
     test(
       'does not send $scenario request when network changes during authentication',

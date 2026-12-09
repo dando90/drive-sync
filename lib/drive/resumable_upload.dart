@@ -182,6 +182,11 @@ class ResumableDriveUpload {
           body: bytes,
         );
         if (part.statusCode == 200 || part.statusCode == 201) {
+          if (end + 1 != source.length) {
+            // A success response for a non-final block cannot prove that the
+            // full source was received. Keep the session for reconciliation.
+            throw StateError('Drive ha confermato un file incompleto');
+          }
           final id = _fileId(part.body);
           if ((existingFileId ?? newFileId) != null &&
               id != (existingFileId ?? newFileId)) {
