@@ -84,6 +84,8 @@ Un ulteriore test Flutter con canali simulati verifica che la creazione sperimen
 
 Un test SQLite con due connessioni verifica che un solo tentativo concorrente possa riservare la stessa creazione. Tutti i 14 test mirati del registro sono passati con SQLite simulato su host; la concorrenza SAF con altre app resta da verificare separatamente.
 
+Il test della transazione di recupero verifica ora anche che, se il salvataggio dello storico fallisce, restino sia l'identità della sorgente sia la riserva che impedisce una seconda creazione. I 23 test mirati del registro e del recupero sono passati con SQLite su host.
+
 Il registro rifiuta ora un cambio dell'identificativo del documento nel passaggio da `created` a `publishing`; la transizione finale continua a consentire un nuovo identificativo per i protocolli che prevedono una rinomina verificata. Analisi e 32 test mirati del registro e dei coordinatori simulati sono passati. Il download reale rimane disattivato.
 
 Il recupero simulato di un download già pubblicato ricontrolla ora l'account corrente dopo le verifiche asincrone e prima di aggiornare lo storico: se cambia, conserva l'operazione da recuperare. Analisi e 22 test mirati passati; il coordinatore non è ancora collegato al download reale né incluso nell'APK diagnostico già preparato.

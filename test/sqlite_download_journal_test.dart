@@ -322,6 +322,7 @@ void main() {
     await journal.prepareRecoverable(prepared(), source());
     await journal.advance(current: prepared(), nextPhase: 'creating');
     var current = (await journal.load('pair', 'folder/file.txt'))!;
+    await journal.claimCreation(current);
     await journal.advance(
       current: current,
       nextPhase: 'created',
@@ -349,12 +350,29 @@ void main() {
     );
     expect((await journal.load('pair', 'folder/file.txt'))!.phase, 'published');
     expect(
+      await db.query(
+        'download_creation_attempts',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      ),
+      hasLength(1),
+    );
+    expect(await journal.loadSource(current), isNotNull);
+    expect(
       (await SqliteSyncHistory(db).load('pair'))['folder/file.txt']!.cloud,
       isNull,
     );
     await SqliteSyncHistory(db).save('pair', {});
     await journal.complete(current: current, local: version, remote: version);
     expect(await journal.load('pair', 'folder/file.txt'), isNull);
+    expect(
+      await db.query(
+        'download_creation_attempts',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      ),
+      isEmpty,
+    );
     expect(
       (await SqliteSyncHistory(
         db,
