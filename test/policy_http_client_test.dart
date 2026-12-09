@@ -18,7 +18,78 @@ class PendingClient extends http.BaseClient {
   }
 }
 
+class LateResponseClient extends http.BaseClient {
+  final ready = Completer<http.StreamedResponse>();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => ready.future;
+}
+
 void main() {
+  test(
+    'rejects a late response even if the network becomes allowed again',
+    () async {
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final inner = LateResponseClient();
+      final client = PolicyHttpClient(
+        inner,
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      events.add(NetworkKind.wifi);
+      final result = client.get(Uri.https('example.com'));
+      final assertion = expectLater(
+        result,
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      events.add(NetworkKind.mobile);
+      events.add(NetworkKind.wifi);
+      inner.ready.complete(http.StreamedResponse(Stream.value([1, 2, 3]), 200));
+      await assertion;
+      client.close();
+      await gate.dispose();
+      await events.close();
+    },
+  );
+  test(
+    'does not forward a late response chunk after an interruption',
+    () async {
+      final events = StreamController<NetworkKind>(sync: true);
+      final body = StreamController<List<int>>();
+      final gate = NetworkGate(events.stream);
+      final inner = LateResponseClient();
+      final client = PolicyHttpClient(
+        inner,
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      events.add(NetworkKind.wifi);
+      final responseFuture = client.send(
+        http.Request('GET', Uri.https('example.com')),
+      );
+      inner.ready.complete(http.StreamedResponse(body.stream, 200));
+      final response = await responseFuture;
+      final received = <int>[];
+      final assertion = expectLater(
+        response.stream.map((chunk) {
+          received.addAll(chunk);
+          return chunk;
+        }).drain<void>(),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      events.add(NetworkKind.mobile);
+      events.add(NetworkKind.wifi);
+      body.add([1, 2, 3]);
+      await assertion;
+      expect(received, isEmpty);
+      await body.close();
+      client.close();
+      await gate.dispose();
+      await events.close();
+    },
+  );
   test('returns a 308 resumable-upload response to the caller', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {

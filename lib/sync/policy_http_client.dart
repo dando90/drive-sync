@@ -49,9 +49,21 @@ class PolicyHttpClient extends http.BaseClient {
 
     try {
       final response = await _inner.send(copy);
+      if (abort.isCompleted) {
+        await response.stream.listen(null).cancel();
+        throw http.RequestAbortedException(request.url);
+      }
       Stream<List<int>> forward() async* {
         try {
-          yield* response.stream;
+          await for (final chunk in response.stream) {
+            if (abort.isCompleted) {
+              throw http.RequestAbortedException(request.url);
+            }
+            yield chunk;
+          }
+          if (abort.isCompleted) {
+            throw http.RequestAbortedException(request.url);
+          }
         } finally {
           cleanup();
         }
