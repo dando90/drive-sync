@@ -10,13 +10,22 @@ void main() {
       expect(request.headers['Authorization'], 'Bearer test');
       calls++;
       if (calls == 1) {
-        return http.Response('{"files":[{"id":"a","name":"Alpha"}],"nextPageToken":"next"}', 200);
+        return http.Response(
+          '{"files":[{"id":"a","name":"Alpha"}],"nextPageToken":"next"}',
+          200,
+        );
       }
       expect(request.url.queryParameters['pageToken'], 'next');
       return http.Response('{"files":[{"id":"b","name":"Beta"}]}', 200);
     });
-    final browser = DriveFolderBrowser(client: client, headers: () async => {'Authorization': 'Bearer test'});
-    expect((await browser.listChildren('root')).map((f) => f.name), ['Alpha', 'Beta']);
+    final browser = DriveFolderBrowser(
+      client: client,
+      headers: () async => {'Authorization': 'Bearer test'},
+    );
+    expect((await browser.listChildren('root')).map((f) => f.name), [
+      'Alpha',
+      'Beta',
+    ]);
   });
 
   test('does not return partial results after an API failure', () async {
@@ -24,10 +33,54 @@ void main() {
     final client = MockClient((request) async {
       calls++;
       return calls == 1
-          ? http.Response('{"files":[{"id":"a","name":"Alpha"}],"nextPageToken":"next"}', 200)
+          ? http.Response(
+              '{"files":[{"id":"a","name":"Alpha"}],"nextPageToken":"next"}',
+              200,
+            )
           : http.Response('failure', 503);
     });
     final browser = DriveFolderBrowser(client: client, headers: () async => {});
     await expectLater(browser.listChildren('root'), throwsStateError);
   });
+  test(
+    'rejects repeated IDs across pages instead of displaying partial results',
+    () async {
+      var calls = 0;
+      final client = MockClient((_) async {
+        calls++;
+        return calls == 1
+            ? http.Response(
+                '{"files":[{"id":"a","name":"Prima"}],"nextPageToken":"next"}',
+                200,
+              )
+            : http.Response('{"files":[{"id":"a","name":"Seconda"}]}', 200);
+      });
+      final browser = DriveFolderBrowser(
+        client: client,
+        headers: () async => {},
+      );
+      await expectLater(browser.listChildren('root'), throwsFormatException);
+    },
+  );
+  test(
+    'allows duplicate names with distinct IDs and rejects empty identifiers',
+    () async {
+      var invalid = false;
+      final client = MockClient(
+        (_) async => http.Response(
+          invalid
+              ? '{"files":[{"id":"","name":"Cartella"}]}'
+              : '{"files":[{"id":"a","name":"Cartella"},{"id":"b","name":"Cartella"}]}',
+          200,
+        ),
+      );
+      final browser = DriveFolderBrowser(
+        client: client,
+        headers: () async => {},
+      );
+      expect(await browser.listChildren('root'), hasLength(2));
+      invalid = true;
+      await expectLater(browser.listChildren('root'), throwsFormatException);
+    },
+  );
 }

@@ -19,6 +19,7 @@ class DriveFolderBrowser {
 
   Future<List<DriveFolder>> listChildren(String parentId) async {
     final result = <DriveFolder>[];
+    final seenIds = <String>{};
     String? token;
     final seenTokens = <String>{};
     final safeParent = parentId.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
@@ -45,7 +46,10 @@ class DriveFolderBrowser {
       for (final item in files) {
         if (item is! Map<String, dynamic> ||
             item['id'] is! String ||
-            item['name'] is! String) {
+            (item['id'] as String).isEmpty ||
+            !seenIds.add(item['id'] as String) ||
+            item['name'] is! String ||
+            (item['name'] as String).isEmpty) {
           throw const FormatException('Cartella Drive non valida');
         }
         result.add(
