@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'drive_folder_browser.dart';
 import '../platform/platform_services.dart';
 import '../config/google_client_id.dart';
+import '../ports/drive_auth.dart';
 
 class DriveSelection {
   const DriveSelection({
@@ -18,21 +19,25 @@ class DriveSelection {
 
 /// Browser for selecting a folder and binding it to the Google account.
 class DriveBrowserPage extends StatefulWidget {
-  const DriveBrowserPage({super.key});
+  const DriveBrowserPage({super.key, this.auth, this.client});
+  final DriveAuth? auth;
+  final http.Client? client;
   @override
   State<DriveBrowserPage> createState() => _DriveBrowserPageState();
 }
 
 class _DriveBrowserPageState extends State<DriveBrowserPage> {
-  final _signIn = PlatformServices.current().auth;
-  final _client = http.Client();
+  late final _signIn = widget.auth ?? PlatformServices.current().auth;
+  late final _client = widget.client ?? http.Client();
   final _parents = <DriveFolder>[
     const DriveFolder(id: 'root', name: 'Il mio Drive'),
   ];
   List<DriveFolder> _folders = [];
   String? _email;
+  String? _accountId;
   String? _error;
   bool _busy = false;
+  bool _folderVerified = false;
 
   @override
   void dispose() {
@@ -86,8 +91,20 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
         await _signIn.signOut();
       }
       final email = await _signIn.signIn(webClientId: clientId);
+      final accountId = _signIn.accountId;
+      if (accountId == null || accountId.isEmpty) {
+        throw StateError('Account Google non disponibile');
+      }
       if (!mounted) return;
-      setState(() => _email = email);
+      setState(() {
+        _email = email;
+        _accountId = accountId;
+        _folderVerified = false;
+        _folders = [];
+        _parents
+          ..clear()
+          ..add(const DriveFolder(id: 'root', name: 'Il mio Drive'));
+      });
       await _load();
     } catch (error) {
       if (mounted) setState(() => _error = 'Accesso non riuscito: $error');
@@ -100,14 +117,27 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _folderVerified = false;
     });
     try {
+      final expectedAccount = _accountId;
+      if (expectedAccount == null || _signIn.accountId != expectedAccount) {
+        throw StateError('Account Google cambiato');
+      }
       final browser = DriveFolderBrowser(
         client: _client,
         headers: _signIn.headers,
       );
       final folders = await browser.listChildren(_parents.last.id);
-      if (mounted) setState(() => _folders = folders);
+      if (_signIn.accountId != expectedAccount) {
+        throw StateError('Account Google cambiato');
+      }
+      if (mounted) {
+        setState(() {
+          _folders = folders;
+          _folderVerified = true;
+        });
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -140,17 +170,28 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
             Text('Account: $_email'),
             Text('Cartella: ${_parents.last.name}'),
             FilledButton(
-              onPressed: _busy
+              onPressed: _busy || !_folderVerified
                   ? null
-                  : () => Navigator.of(context).pop(
-                      DriveSelection(
-                        folder: _parents.last,
-                        accountId: _signIn.accountId!,
-                        label: _parents
-                            .map((folder) => folder.name)
-                            .join(' / '),
-                      ),
-                    ),
+                  : () {
+                      if (_signIn.accountId != _accountId ||
+                          _accountId == null) {
+                        setState(() {
+                          _folderVerified = false;
+                          _error =
+                              'Account Google cambiato. Accedi nuovamente.';
+                        });
+                        return;
+                      }
+                      Navigator.of(context).pop(
+                        DriveSelection(
+                          folder: _parents.last,
+                          accountId: _accountId!,
+                          label: _parents
+                              .map((folder) => folder.name)
+                              .join(' / '),
+                        ),
+                      );
+                    },
               child: const Text('Seleziona questa cartella'),
             ),
             Row(
@@ -189,11 +230,10 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
               ),
             ),
           ],
-          if (_email == null)
-            TextButton(
-              onPressed: _busy ? null : () => _connect(changeAccount: true),
-              child: const Text('Usa un altro account'),
-            ),
+          TextButton(
+            onPressed: _busy ? null : () => _connect(changeAccount: true),
+            child: const Text('Usa un altro account'),
+          ),
           if (_email == null)
             TextButton(
               onPressed: _busy
