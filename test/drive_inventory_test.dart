@@ -3,9 +3,97 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+MockClient inventoryClient(
+  Future<http.Response> Function(http.Request) handler,
+) => MockClient((request) async {
+  if (request.url.path == '/drive/v3/files/root') {
+    return http.Response(
+      '{"id":"root","name":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+      200,
+    );
+  }
+  if (request.url.path == '/drive/v3/files/dir') {
+    return http.Response(
+      '{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder","parents":["root"],"trashed":false}',
+      200,
+    );
+  }
+  return handler(request);
+});
+
 void main() {
+  test(
+    'missing selected folder cannot be mistaken for an empty inventory',
+    () async {
+      final client = MockClient((_) async => http.Response('not found', 404));
+      await expectLater(
+        DriveInventory(
+          client: client,
+          headers: () async => {},
+          networkPermitted: () => true,
+        ).scan('root'),
+        throwsStateError,
+      );
+    },
+  );
+  test(
+    'selected folder lost after listing invalidates the entire inventory',
+    () async {
+      var rootChecks = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/drive/v3/files/root') {
+          rootChecks++;
+          return rootChecks == 1
+              ? http.Response(
+                  '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                  200,
+                )
+              : http.Response('not found', 404);
+        }
+        return http.Response('{"files":[]}', 200);
+      });
+      await expectLater(
+        DriveInventory(
+          client: client,
+          headers: () async => {},
+          networkPermitted: () => true,
+        ).scan('root'),
+        throwsStateError,
+      );
+    },
+  );
+  test('a moved child folder invalidates the entire inventory', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/drive/v3/files/root') {
+        return http.Response(
+          '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+          200,
+        );
+      }
+      if (request.url.path == '/drive/v3/files/dir') {
+        return http.Response(
+          '{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder","parents":["other"],"trashed":false}',
+          200,
+        );
+      }
+      return http.Response(
+        request.url.queryParameters['q']!.startsWith("'root'")
+            ? '{"files":[{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder"}]}'
+            : '{"files":[]}',
+        200,
+      );
+    });
+    await expectLater(
+      DriveInventory(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ).scan('root'),
+      throwsFormatException,
+    );
+  });
   test('rejects the same Drive ID repeated under different names', () async {
-    final client = MockClient(
+    final client = inventoryClient(
       (_) async => http.Response(
         '{"files":[{"id":"same","name":"a","mimeType":"text/plain","modifiedTime":"2025-01-01T00:00:00Z","size":"1"},{"id":"same","name":"b","mimeType":"text/plain","modifiedTime":"2025-01-01T00:00:00Z","size":"1"}]}',
         200,
@@ -26,7 +114,7 @@ void main() {
     () async {
       var allowed = true;
       var calls = 0;
-      final client = MockClient((_) async {
+      final client = inventoryClient((_) async {
         calls++;
         return http.Response('{"files":[]}', 200);
       });
@@ -45,7 +133,7 @@ void main() {
     },
   );
   test('scans nested files and reports native Google documents', () async {
-    final client = MockClient((request) async {
+    final client = inventoryClient((request) async {
       final query = request.url.queryParameters['q']!;
       if (query.startsWith("'root'")) {
         return http.Response(
@@ -68,7 +156,7 @@ void main() {
     expect(result.unsupported, ['doc']);
   });
   test('duplicate names abort the inventory', () async {
-    final client = MockClient(
+    final client = inventoryClient(
       (request) async => http.Response(
         '{"files":[{"id":"1","name":"same","mimeType":"application/vnd.google-apps.folder"},{"id":"2","name":"same","mimeType":"application/vnd.google-apps.folder"}]}',
         200,
@@ -88,7 +176,7 @@ void main() {
     () async {
       var allowed = true;
       var requests = 0;
-      final client = MockClient((request) async {
+      final client = inventoryClient((request) async {
         requests++;
         allowed = false;
         return http.Response('{"files":[],"nextPageToken":"next"}', 200);
@@ -106,7 +194,7 @@ void main() {
   );
   test('partial listing is never returned after failure', () async {
     var requests = 0;
-    final client = MockClient((request) async {
+    final client = inventoryClient((request) async {
       requests++;
       return requests == 1
           ? http.Response('{"files":[],"nextPageToken":"next"}', 200)
@@ -123,7 +211,7 @@ void main() {
   });
   test('rejects the final page if the network becomes forbidden', () async {
     var allowed = true;
-    final client = MockClient((request) async {
+    final client = inventoryClient((request) async {
       allowed = false;
       return http.Response('{"files":[]}', 200);
     });

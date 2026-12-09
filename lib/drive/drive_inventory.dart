@@ -50,9 +50,14 @@ class DriveInventory {
     final directories = <String>[];
     final visited = <String>{};
     final seenIds = <String>{};
-    final pending = <(String, String)>[(rootId, '')];
+    final canonicalRoot = await _verifyFolder(rootId);
+    final pending = <(String, String, String?, String?)>[
+      (canonicalRoot, '', null, null),
+    ];
+    final scannedFolders = <(String, String?, String?)>[];
     while (pending.isNotEmpty) {
-      final (parent, prefix) = pending.removeLast();
+      final (parent, prefix, expectedParent, expectedName) = pending
+          .removeLast();
       if (!visited.add(parent)) {
         throw StateError('Cartella Drive ripetuta o ciclo rilevato');
       }
@@ -114,7 +119,7 @@ class DriveInventory {
           final path = '$prefix$name';
           if (mime == _folderType) {
             directories.add(path);
-            pending.add((id, '$path/'));
+            pending.add((id, '$path/', parent, name));
           } else if (mime.startsWith(_nativePrefix)) {
             unsupported.add(path);
           } else {
@@ -149,6 +154,15 @@ class DriveInventory {
         }
         token = next as String?;
       } while (token != null);
+      scannedFolders.add((parent, expectedParent, expectedName));
+    }
+    for (final (folder, expectedParent, expectedName)
+        in scannedFolders.reversed) {
+      await _verifyFolder(
+        folder,
+        expectedParent: expectedParent,
+        expectedName: expectedName,
+      );
     }
     if (!networkPermitted()) throw StateError('Rete non consentita');
     return DriveInventoryResult(
@@ -156,5 +170,46 @@ class DriveInventory {
       unsupported: List.unmodifiable(unsupported),
       directories: List.unmodifiable(directories),
     );
+  }
+
+  /// A successful empty children query alone does not establish that the
+  /// selected folder still exists, is accessible or remains at the same path.
+  Future<String> _verifyFolder(
+    String id, {
+    String? expectedParent,
+    String? expectedName,
+  }) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
+      throw const FormatException('ID cartella Drive non valido');
+    }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    final requestHeaders = await headers();
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    final response = await client.get(
+      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {
+        'fields': 'id,name,mimeType,parents,trashed',
+      }),
+      headers: requestHeaders,
+    );
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Cartella Drive non disponibile (HTTP ${response.statusCode})',
+      );
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic> ||
+        data['id'] is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(data['id'] as String) ||
+        (id != 'root' && data['id'] != id) ||
+        data['mimeType'] != _folderType ||
+        data['trashed'] != false ||
+        (expectedName != null && data['name'] != expectedName) ||
+        (expectedParent != null &&
+            (data['parents'] is! List ||
+                !(data['parents'] as List).contains(expectedParent)))) {
+      throw const FormatException('Cartella Drive non verificabile');
+    }
+    return data['id'] as String;
   }
 }

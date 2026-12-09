@@ -25,6 +25,12 @@ void main() {
       final guard = Guard();
       var requests = 0;
       final client = MockClient((request) async {
+        if (request.url.path == '/drive/v3/files/root') {
+          return http.Response(
+            '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+            200,
+          );
+        }
         expect(request.url.path, '/drive/v3/files');
         requests++;
         return http.Response(
