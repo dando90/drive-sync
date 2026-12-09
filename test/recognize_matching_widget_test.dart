@@ -1,0 +1,189 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drivesync/config/sync_settings.dart';
+import 'package:drivesync/platform/platform_services.dart';
+import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/network_events.dart';
+import 'package:drivesync/ports/secret_vault.dart';
+import 'package:drivesync/sync/run_guard.dart';
+import 'package:drivesync/sync/storage.dart';
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'download_probe_widget_test.dart' as probe;
+
+class PreviewAuth extends Fake implements DriveAuth {
+  @override
+  String? accountId = 'account';
+  @override
+  Future<String> signIn({required String webClientId}) async =>
+      'user@example.com';
+  @override
+  Future<Map<String, String>> headers() async => {};
+}
+
+class PreviewNetwork extends Fake implements NetworkEvents {
+  final events = StreamController<NetworkKind>.broadcast(sync: true);
+  @override
+  Stream<NetworkKind> watch() => events.stream;
+}
+
+class PreviewHistory extends Fake implements HistoryStore {
+  final entries = <String, PreviousVersions>{};
+  @override
+  Future<Map<String, PreviousVersions>> load(String pairId) async =>
+      Map.of(entries);
+  @override
+  Future<void> save(
+    String pairId,
+    Map<String, PreviousVersions> versions,
+  ) async {
+    entries
+      ..clear()
+      ..addAll(versions);
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+class PreviewGuard extends Fake implements SyncRunGuard {
+  bool busy = false;
+  @override
+  Future<SyncRunLease?> tryAcquire(String pairId) async {
+    if (busy) return null;
+    busy = true;
+    return PreviewLease(this);
+  }
+}
+
+class PreviewLease implements SyncRunLease {
+  PreviewLease(this.guard);
+  final PreviewGuard guard;
+  @override
+  Future<void> release() async => guard.busy = false;
+}
+
+class PreviewVault extends Fake implements SecretVault {
+  @override
+  Future<String?> read(String key) async => null;
+}
+
+void main() {
+  testWidgets(
+    'recognizes identical files only after the user starts the operation',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'google_web_client_id': '123-client.apps.googleusercontent.com',
+      });
+      final network = PreviewNetwork();
+      final history = PreviewHistory();
+      final guard = PreviewGuard();
+      var requests = 0;
+      http.Client client() => MockClient((request) async {
+        expect(request.method, 'GET');
+        requests++;
+        if (request.url.path == '/drive/v3/files/drive') {
+          return http.Response(
+            '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+            200,
+          );
+        }
+        if (request.url.path == '/drive/v3/files') {
+          return http.Response(
+            jsonEncode({
+              'files': [
+                {
+                  'id': 'file-id',
+                  'name': 'demo.txt',
+                  'mimeType': 'text/plain',
+                  'modifiedTime': '2025-01-01T00:00:00Z',
+                  'size': '1',
+                  'sha256Checksum': 'a' * 64,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        throw StateError('unexpected request');
+      });
+      final services = PlatformServices(
+        local: probe.TestFolders(),
+        network: network,
+        auth: PreviewAuth(),
+        openHistory: () async => history,
+        runGuard: guard,
+        vault: PreviewVault(),
+        displayAwake: probe.TestDisplay(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SyncPreviewPage(
+            pair: const FolderPair(
+              id: 'pair',
+              localTreeUri: 'content://tree/local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account',
+              direction: SyncDirection.bidirectional,
+            ),
+            defaultNetwork: NetworkPolicy.wifiOnly,
+            services: services,
+            driveClientFactory: client,
+          ),
+        ),
+      );
+      network.events.add(NetworkKind.wifi);
+      await tester.pump();
+      await tester.ensureVisible(find.text('Accedi e calcola anteprima'));
+      await tester.tap(find.text('Accedi e calcola anteprima'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Operazioni previste: 0'), 200);
+      expect(history.entries, isEmpty);
+      expect(find.text('Operazioni previste: 0'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Riconosci file già identici'),
+        120,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Riconosci file già identici'),
+            )
+            .onPressed,
+        isNull,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Riconosci file già identici'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Riconosci file già identici'));
+      await tester.pumpAndSettle();
+      expect(history.entries['demo.txt']!.local!.fingerprint, 'a' * 64);
+      expect(history.entries['demo.txt']!.cloud!.fingerprint, 'a' * 64);
+      expect(
+        find.textContaining('Nuove corrispondenze registrate: 1'),
+        findsOneWidget,
+      );
+      expect(find.text('Operazioni previste: 0'), findsNothing);
+      expect(guard.busy, isFalse);
+      expect(requests, greaterThan(0));
+      await tester.pumpWidget(const SizedBox());
+      await network.events.close();
+    },
+  );
+}

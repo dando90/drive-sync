@@ -9,6 +9,7 @@ import '../config/google_client_id.dart';
 import '../config/manual_run_repository.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_inventory.dart';
+import '../drive/drive_initial_baseline.dart';
 import '../drive/drive_id_reservations.dart';
 import '../drive/drive_lookup.dart';
 import '../drive/drive_folder_path.dart';
@@ -83,10 +84,12 @@ class SyncPreviewPage extends StatefulWidget {
     required this.pair,
     required this.defaultNetwork,
     this.services,
+    this.driveClientFactory,
   });
   final FolderPair pair;
   final NetworkPolicy defaultNetwork;
   final PlatformServices? services;
+  final http.Client Function()? driveClientFactory;
   @override
   State<SyncPreviewPage> createState() => _SyncPreviewPageState();
 }
@@ -100,6 +103,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   late final NetworkGate _gate;
   PolicyHttpClient? _uploadClient;
   PolicyHttpClient? _previewClient;
+  PolicyHttpClient? _baselineClient;
   bool _foreground = true;
   SyncPreviewResult? _result;
   String? _error;
@@ -109,6 +113,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   String? _uploadProgress;
   String? _probeMessage;
   String? _runStatusWarning;
+  String? _baselineMessage;
   double? _fileProgress;
 
   bool get _allowed => networkAllowed(
@@ -128,10 +133,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    final foreground = state == AppLifecycleState.resumed;
+    if (mounted && _foreground != foreground) {
+      setState(() => _foreground = foreground);
+    } else {
+      _foreground = foreground;
+    }
     if (!_foreground) {
       if (_uploading) _interruptedByBackground = true;
       _uploadClient?.close();
+      _baselineClient?.close();
     }
   }
 
@@ -141,6 +152,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     WidgetsBinding.instance.removeObserver(this);
     _uploadClient?.close();
     _previewClient?.close();
+    _baselineClient?.close();
     unawaited(_services.displayAwake.setEnabled(false).catchError((_) {}));
     _gate.dispose();
     super.dispose();
@@ -543,6 +555,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _busy = true;
       _error = null;
       _result = null;
+      _baselineMessage = null;
     });
     HistoryStore? history;
     PolicyHttpClient? client;
@@ -561,7 +574,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final openedHistory = await _services.openHistory();
       history = openedHistory;
       client = PolicyHttpClient(
-        http.Client(),
+        widget.driveClientFactory?.call() ?? http.Client(),
         _gate,
         widget.defaultNetwork,
         widget.pair.networkPolicy,
@@ -636,6 +649,86 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         if (mounted) {
           setState(() => _error = 'Errore durante la chiusura dello storico');
         }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _recognizeMatchingFiles() async {
+    if (_busy || !_allowed || !_foreground) return;
+    final account = widget.pair.driveAccountId;
+    if (account == null || _signIn.accountId != account) {
+      setState(
+        () => _error = 'Accedi nuovamente con l’account associato alla coppia.',
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _baselineMessage = null;
+      _result = null;
+    });
+    HistoryStore? history;
+    PolicyHttpClient? client;
+    try {
+      bool allowed() =>
+          mounted && _foreground && _allowed && _signIn.accountId == account;
+      if (!allowed()) throw StateError('Rete o account non consentiti');
+      await _services.displayAwake.setEnabled(true);
+      if (!allowed()) throw StateError('Rete o account non consentiti');
+      history = await _services.openHistory();
+      if (!allowed()) throw StateError('Rete o account non consentiti');
+      client = PolicyHttpClient(
+        widget.driveClientFactory?.call() ?? http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _baselineClient = client;
+      final matches =
+          await DriveInitialBaseline(
+            client: client,
+            auth: _signIn,
+            local: _services.local,
+            history: history,
+            guard: _services.runGuard,
+          ).recordMatches(
+            pairId: widget.pair.id,
+            localTree: widget.pair.localTreeUri,
+            driveRoot: widget.pair.driveFolderId,
+            expectedAccountId: account,
+            permitted: allowed,
+          );
+      if (mounted) {
+        setState(
+          () => _baselineMessage =
+              'Nuove corrispondenze registrate: ${matches.length}. Calcola di nuovo l’anteprima.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error =
+              error is StateError &&
+                  error.message ==
+                      'Inventario Drive contiene elementi non supportati'
+              ? 'Sono presenti elementi Google non supportati: nessuna corrispondenza è stata registrata.'
+              : 'Riconoscimento non completato. Controlla rete, account e cartelle, poi riprova.',
+        );
+      }
+    } finally {
+      client?.close();
+      if (identical(_baselineClient, client)) _baselineClient = null;
+      try {
+        await history?.close();
+      } catch (_) {
+        /* preserve the operation result */
+      }
+      try {
+        await _services.displayAwake.setEnabled(false);
+      } catch (_) {
+        /* best effort */
       }
       if (mounted) setState(() => _busy = false);
     }
@@ -837,8 +930,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           if (_runStatusWarning != null) Text(_runStatusWarning!),
+          if (_baselineMessage != null) Text(_baselineMessage!),
           if (_result != null) ...[
             Text('Operazioni previste: ${_result!.items.length}'),
+            const Text(
+              'Puoi registrare i file già identici su telefono e Drive. I file non vengono modificati e le eliminazioni non sono ancora attive.',
+            ),
+            TextButton(
+              onPressed: _allowed && !_busy && _foreground
+                  ? _recognizeMatchingFiles
+                  : null,
+              child: const Text('Riconosci file già identici'),
+            ),
             if (_result!.items.any((item) => item.newRemoteFile))
               FilledButton(
                 onPressed: _allowed && !_busy && _foreground
