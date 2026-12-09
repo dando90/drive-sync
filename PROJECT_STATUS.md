@@ -44,7 +44,9 @@ La diagnostica è stata estesa per usare `SafJournalAppend` su un registro SQLit
 
 Successivamente è stata preparata una protezione sperimentale contro la ripetizione della creazione SAF dopo una risposta incerta: lo schema SQLite versione 5 registra il tentativo prima della chiamata al provider e, nella migrazione, considera già tentate le operazioni precedenti in fase `creating`. In caso di interruzione può essere necessario un recupero manuale; il registro non rende atomica la creazione SAF e non impedisce modifiche da altre app. Il ponte nativo e la diagnostica ampliata non sono ancora collegati al download reale né verificati sul Pixel. Analisi, 33 test Flutter mirati e compilazione Kotlin/Java Android riusciti.
 
-Il 9 dicembre l'immagine Android 35 con Google APIs risulta installata nel volume SDK. È stato avviato un emulatore senza accelerazione KVM: il processo parte, ma al primo controllo il dispositivo risulta ancora offline e l'avvio completo non è verificato. Una build diagnostica aggiornata è in corso; nessuna prova sull'emulatore è ancora riuscita.
+Il 9 dicembre l'immagine Android 35 con Google APIs risulta installata nel volume SDK. È stato avviato un emulatore senza accelerazione KVM: dopo un primo periodo offline è riconosciuto da ADB, ma il completamento dell'avvio non è ancora verificato. La build debug aggiornata è riuscita; nessuna prova sull'emulatore è ancora riuscita.
+
+La diagnostica genera ora contenuto testuale leggibile ripetuto, mantenendo due blocchi per la prova di ripresa. La build Android è riuscita; la modifica non è ancora stata verificata sul dispositivo.
 
 Un ulteriore test Flutter con canali simulati verifica che la creazione sperimentale riceva il token del blocco e l'identificativo della coppia corretti e non possa essere invocata dopo il rilascio del blocco. I quattro test mirati del blocco e della creazione sono passati; non sostituiscono una prova del ponte nativo sul dispositivo.
 

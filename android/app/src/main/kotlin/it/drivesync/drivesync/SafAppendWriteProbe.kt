@@ -35,7 +35,10 @@ class SafAppendWriteProbe(private val context: Context) {
         check(source.createNewFile()) { "File temporaneo già presente" }
         var database: File? = null
         try {
-            val payload = ByteArray(AppendPrefix.CHUNK_SIZE + 57) { (it * 31).toByte() }
+            // Keep the diagnostic file readable if the user opens it. The
+            // repeated content still exercises a second, partial chunk.
+            val line = "DriveSync: prova di scrittura e ripresa.\n".toByteArray(Charsets.UTF_8)
+            val payload = ByteArray(AppendPrefix.CHUNK_SIZE + 57) { line[it % line.size] }
             source.outputStream().use { output -> output.write(payload); output.fd.sync() }
             val hash = MessageDigest.getInstance("SHA-256").digest(payload)
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
