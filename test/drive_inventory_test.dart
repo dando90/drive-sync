@@ -22,6 +22,42 @@ MockClient inventoryClient(
 });
 
 void main() {
+  test('resolves root alias before checking child parent identity', () async {
+    final queries = <String>[];
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/drive/v3/files/root':
+        case '/drive/v3/files/root-id':
+          return http.Response(
+            '{"id":"root-id","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+            200,
+          );
+        case '/drive/v3/files/dir':
+          return http.Response(
+            '{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder","parents":["root-id"],"trashed":false}',
+            200,
+          );
+        case '/drive/v3/files':
+          final query = request.url.queryParameters['q']!;
+          queries.add(query);
+          return http.Response(
+            query.startsWith("'root-id'")
+                ? '{"files":[{"id":"dir","name":"sub","mimeType":"application/vnd.google-apps.folder"}]}'
+                : '{"files":[]}',
+            200,
+          );
+        default:
+          throw StateError('Unexpected request');
+      }
+    });
+    final snapshot = await DriveInventory(
+      client: client,
+      headers: () async => {},
+      networkPermitted: () => true,
+    ).scan('root');
+    expect(snapshot.directories, ['sub']);
+    expect(queries.first, startsWith("'root-id'"));
+  });
   test(
     'missing selected folder cannot be mistaken for an empty inventory',
     () async {
