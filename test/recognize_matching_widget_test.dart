@@ -186,4 +186,91 @@ void main() {
       await network.events.close();
     },
   );
+
+  testWidgets('unsupported Google documents prevent all history recording', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'google_web_client_id': '123-client.apps.googleusercontent.com',
+    });
+    final network = PreviewNetwork();
+    final history = PreviewHistory();
+    final guard = PreviewGuard();
+    http.Client client() => MockClient((request) async {
+      expect(request.method, 'GET');
+      if (request.url.path == '/drive/v3/files/drive') {
+        return http.Response(
+          '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+          200,
+        );
+      }
+      if (request.url.path == '/drive/v3/files') {
+        return http.Response(
+          jsonEncode({
+            'files': [
+              {
+                'id': 'file-id',
+                'name': 'demo.txt',
+                'mimeType': 'text/plain',
+                'modifiedTime': '2025-01-01T00:00:00Z',
+                'size': '1',
+                'sha256Checksum': 'a' * 64,
+              },
+              {
+                'id': 'doc-id',
+                'name': 'documento',
+                'mimeType': 'application/vnd.google-apps.document',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      throw StateError('unexpected request');
+    });
+    final services = PlatformServices(
+      local: probe.TestFolders(),
+      network: network,
+      auth: PreviewAuth(),
+      openHistory: () async => history,
+      runGuard: guard,
+      vault: PreviewVault(),
+      displayAwake: probe.TestDisplay(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SyncPreviewPage(
+          pair: const FolderPair(
+            id: 'pair',
+            localTreeUri: 'content://tree/local',
+            driveFolderId: 'drive',
+            driveAccountId: 'account',
+            direction: SyncDirection.bidirectional,
+          ),
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          services: services,
+          driveClientFactory: client,
+        ),
+      ),
+    );
+    network.events.add(NetworkKind.wifi);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Accedi e calcola anteprima'));
+    await tester.tap(find.text('Accedi e calcola anteprima'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Riconosci file già identici'),
+      200,
+    );
+    await tester.tap(find.text('Riconosci file già identici'));
+    await tester.pumpAndSettle();
+    expect(history.entries, isEmpty);
+    expect(guard.busy, isFalse);
+    expect(
+      find.textContaining('elementi Google non supportati'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await network.events.close();
+  });
 }
