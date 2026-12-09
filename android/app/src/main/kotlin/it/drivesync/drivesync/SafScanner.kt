@@ -50,12 +50,12 @@ class SafScanner(private val resolver: ContentResolver) {
                     check(documentIds.add(id)) { "Documento locale duplicato" }
                     require(name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) { "Nome non valido" }
                     check(names.add(name)) { "Nome duplicato: ${directory.prefix}$name" }
-                    entries.add(id, name, mime)
                     val path = directory.prefix + name
-                    if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
                     check(flagsIndex >= 0 && !rows.isNull(flagsIndex)) { "Metadati documento incompleti: $path" }
                     val flags = rows.getInt(flagsIndex)
+                    entries.add(id, name, mime, contentFlags(flags))
+                    if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     check(flags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Documento parziale: $path" }
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         check(targetFile == null || path != targetFile) { "Il percorso è una cartella" }
@@ -116,7 +116,8 @@ class SafScanner(private val resolver: ContentResolver) {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE)
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_FLAGS)
         val cursor = resolver.query(children, columns, null, null, null)
             ?: throw IllegalStateException("Cartella locale non disponibile")
         cursor.use { rows ->
@@ -125,12 +126,17 @@ class SafScanner(private val resolver: ContentResolver) {
                 val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                actual.add(id, name, mime)
+                val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                check(flagsIndex >= 0 && !rows.isNull(flagsIndex)) { "Metadati documento incompleti" }
+                actual.add(id, name, mime, contentFlags(rows.getInt(flagsIndex)))
             }
             rows.requireComplete()
         }
         check(expected.sameContents(actual)) { "Gerarchia locale modificata" }
     }
+
+    private fun contentFlags(flags: Int): Int = flags and
+        (DocumentsContract.Document.FLAG_PARTIAL or DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT)
 
     /** A successful empty children query does not prove a directory exists. */
     private fun verifyDirectory(tree: Uri, directory: Directory) {

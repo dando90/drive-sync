@@ -7,7 +7,7 @@ public final class DirectoryListingHarness {
     private static DirectoryListing listing(String... entries) {
         DirectoryListing result = new DirectoryListing();
         for (int i = 0; i < entries.length; i += 3) {
-            result.add(entries[i], entries[i + 1], entries[i + 2]);
+            result.add(entries[i], entries[i + 1], entries[i + 2], 0);
         }
         return result;
     }
@@ -25,6 +25,10 @@ public final class DirectoryListingHarness {
         check(!original.sameContents(listing("1", "a", "file", "2", "renamed", "folder")), "Rename ignored");
         check(!original.sameContents(listing("1", "a", "file", "3", "b", "folder")), "Replacement ignored");
         check(!original.sameContents(listing("1", "a", "file", "2", "b", "file")), "Type change ignored");
+        DirectoryListing changedFlags = new DirectoryListing();
+        changedFlags.add("1", "a", "file", 1);
+        changedFlags.add("2", "b", "folder", 0);
+        check(!original.sameContents(changedFlags), "Partial or virtual flag change ignored");
         rejects("1", "a", "file", "2", "a", "folder");
         rejects("1", "a", "file", "1", "b", "file");
         rejects("1", "../bad", "file");
