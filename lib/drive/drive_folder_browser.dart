@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'drive_list_page.dart';
+import 'drive_folder_verifier.dart';
 
 class DriveFolder {
   const DriveFolder({required this.id, required this.name});
@@ -66,26 +67,10 @@ class DriveFolderBrowser {
       }
       token = next as String?;
     } while (token != null);
-    final response = await client.get(
-      Uri.https('www.googleapis.com', '/drive/v3/files/$parentId', {
-        'fields': 'id,mimeType,trashed',
-      }),
-      headers: await headers(),
-    );
-    if (response.statusCode != 200) {
-      throw StateError(
-        'Cartella Drive non disponibile (HTTP ${response.statusCode})',
-      );
-    }
-    final parent = jsonDecode(response.body);
-    if (parent is! Map<String, dynamic> ||
-        parent['id'] is! String ||
-        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(parent['id'] as String) ||
-        (parentId != 'root' && parent['id'] != parentId) ||
-        parent['mimeType'] != 'application/vnd.google-apps.folder' ||
-        parent['trashed'] != false) {
-      throw const FormatException('Cartella Drive non verificabile');
-    }
+    await DriveFolderVerifier(
+      client: client,
+      headers: headers,
+    ).verify(parentId);
     return result;
   }
 }
