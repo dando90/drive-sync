@@ -116,9 +116,17 @@ class SyncPreview {
         localDirectories.add(parts.take(i).join('/'));
       }
     }
+    _validateTree(local.keys, localDirectories);
+    final remoteDirectories = <String>{};
+    for (final path in inventory.directories) {
+      _validatePath(path);
+      if (!remoteDirectories.add(path)) {
+        throw StateError('Percorso Drive duplicato: $path');
+      }
+    }
+    _validateTree(remoteEntries.keys, remoteDirectories);
     final conflicts = <String>{};
-    for (final directory in inventory.directories) {
-      _validatePath(directory);
+    for (final directory in remoteDirectories) {
       if (local.containsKey(directory)) conflicts.add(directory);
     }
     for (final path in remoteEntries.keys) {
@@ -188,7 +196,6 @@ class SyncPreview {
     ) =>
         !files.any((item) => item.startsWith('$path/')) &&
         !directories.any((item) => item.startsWith('$path/'));
-    final remoteDirectories = inventory.directories.toSet();
     final emptyWarnings = <String>[];
     final localEmpty = <String>[];
     if (direction != SyncDirection.cloudToLocal) {
@@ -230,6 +237,21 @@ class SyncPreview {
             .split('/')
             .any((part) => part.isEmpty || part == '.' || part == '..')) {
       throw const FormatException('Percorso non valido');
+    }
+  }
+
+  void _validateTree(Iterable<String> filePaths, Iterable<String> directories) {
+    final files = filePaths.toSet();
+    for (final path in [...files, ...directories]) {
+      if (files.contains(path) && directories.contains(path)) {
+        throw StateError('Percorso file e cartella ambiguo: $path');
+      }
+      final parts = path.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        if (files.contains(parts.take(i).join('/'))) {
+          throw StateError('Un file non può contenere altri elementi: $path');
+        }
+      }
     }
   }
 }

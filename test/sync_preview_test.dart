@@ -396,4 +396,64 @@ void main() {
       throwsFormatException,
     );
   });
+  test('inconsistent local hierarchy aborts before planning uploads', () async {
+    final preview = SyncPreview(
+      localScan: () async => LocalSnapshot(
+        files: [
+          StoredFile(path: 'item', version: version),
+          StoredFile(path: 'item/child', version: version),
+        ],
+      ),
+      driveScan: () async =>
+          const DriveInventoryResult(files: [], unsupported: []),
+      checksum: (_, __) async => 'unused',
+      history: History(),
+    );
+    await expectLater(
+      preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('inconsistent Drive hierarchy aborts before planning deletes', () async {
+    var checksumCalls = 0;
+    final history = History()
+      ..values['item/child'] = PreviousVersions(local: version, cloud: version);
+    final preview = SyncPreview(
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: 'item/child', version: version)],
+      ),
+      driveScan: () async => DriveInventoryResult(
+        files: [
+          DriveBinaryFile(
+            id: 'id',
+            path: 'item',
+            modifiedAt: DateTime.utc(2025),
+            size: 1,
+            sha256: 'b',
+          ),
+        ],
+        unsupported: const [],
+        directories: const ['item/child'],
+      ),
+      checksum: (_, __) async {
+        checksumCalls++;
+        return 'b';
+      },
+      history: history,
+    );
+    await expectLater(
+      preview.inspect(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      ),
+      throwsStateError,
+    );
+    expect(checksumCalls, 0);
+  });
 }
