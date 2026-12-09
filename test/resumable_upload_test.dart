@@ -251,40 +251,44 @@ void main() {
       expect(calls, 2);
     },
   );
-  test('updates an existing Drive file with PATCH', () async {
-    final sessions = Sessions();
-    var calls = 0;
-    final client = MockClient((request) async {
-      calls++;
-      if (calls == 1) {
-        expect(request.method, 'PATCH');
-        expect(request.url.path, '/upload/drive/v3/files/file-id');
-        expect(request.body, isNot(contains('parents')));
-        return http.Response(
-          '',
-          200,
-          headers: {'location': 'https://www.googleapis.com/upload/session'},
-        );
-      }
-      expect(request.headers['content-range'], 'bytes 0-0/1');
-      return http.Response('{"id":"file-id"}', 200);
-    });
-    final uploader = ResumableDriveUpload(
-      client: client,
-      sessions: sessions,
-      headers: () async => {},
-    );
-    expect(
-      await uploader.upload(
-        key: 'key',
-        name: 'x',
-        parentId: 'root',
-        existingFileId: 'file-id',
-        source: Source(Uint8List(1)),
-      ),
-      'file-id',
-    );
-  });
+  test(
+    'does not replace an existing Drive file without a version precondition',
+    () async {
+      final sessions = Sessions();
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          expect(request.method, 'PATCH');
+          expect(request.url.path, '/upload/drive/v3/files/file-id');
+          expect(request.body, isNot(contains('parents')));
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://www.googleapis.com/upload/session'},
+          );
+        }
+        expect(request.headers['content-range'], 'bytes 0-0/1');
+        return http.Response('{"id":"file-id"}', 200);
+      });
+      final uploader = ResumableDriveUpload(
+        client: client,
+        sessions: sessions,
+        headers: () async => {},
+      );
+      await expectLater(
+        uploader.upload(
+          key: 'key',
+          name: 'x',
+          parentId: 'root',
+          existingFileId: 'file-id',
+          source: Source(Uint8List(1)),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(calls, 0);
+    },
+  );
   test(
     'stops before sending the next chunk when network policy changes',
     () async {

@@ -19,7 +19,8 @@ class ExpiredUploadSession extends StateError {
   ExpiredUploadSession() : super('Sessione Drive scaduta');
 }
 
-/// Drive upload protocol. This is not wired to the application yet.
+/// Drive upload protocol for new files. Existing-file replacement must remain
+/// disabled until a provider-enforced version precondition is implemented.
 class ResumableDriveUpload {
   ResumableDriveUpload({
     required this.client,
@@ -41,6 +42,9 @@ class ResumableDriveUpload {
     bool Function()? networkPermitted,
     void Function(int sent, int total)? onProgress,
   }) async {
+    if (existingFileId != null) {
+      throw UnsupportedError('Aggiornamento file esistenti non ancora sicuro');
+    }
     if (existingFileId == null && newFileId == null) {
       throw ArgumentError('Serve un ID Drive prenotato per i nuovi file');
     }
