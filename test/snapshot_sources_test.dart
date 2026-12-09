@@ -56,6 +56,8 @@ void main() {
       ),
       checksum: (file, permitted) async => 'b' * 64,
       permitted: () => true,
+      expectedAccountId: 'account',
+      currentAccountId: () => 'account',
     );
     final snapshot = await source.scanSnapshot();
     expect(snapshot.files.single.version.fingerprint, 'b' * 64);
@@ -82,6 +84,8 @@ void main() {
               DriveInventoryResult(files: [remote], unsupported: []),
           checksum: (_, __) async => 'a' * 64,
           permitted: () => true,
+          expectedAccountId: 'account',
+          currentAccountId: () => 'account',
         ),
         history: history,
         guard: Guard(),
@@ -106,6 +110,8 @@ void main() {
         return 'a' * 64;
       },
       permitted: () => true,
+      expectedAccountId: 'account',
+      currentAccountId: () => 'account',
     );
     await expectLater(source.scanSnapshot(), throwsStateError);
     expect(checksumCalls, 0);
@@ -129,8 +135,47 @@ void main() {
           return 'a' * 64;
         },
         permitted: () => permitted,
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
       );
       await expectLater(source.scanSnapshot(), throwsStateError);
     },
   );
+  test('account change during checksum prevents initial history', () async {
+    var account = 'account';
+    final remote = DriveBinaryFile(
+      id: 'id',
+      path: 'a',
+      modifiedAt: DateTime.utc(2025),
+      size: 3,
+      sha256: null,
+    );
+    final history = History();
+    final baseline = InitialBaseline(
+      local: LocalFolderSnapshotSource(
+        folders: TestFolders(),
+        treeUri: 'selected-tree',
+      ),
+      cloud: DriveSnapshotSource(
+        scan: () async =>
+            DriveInventoryResult(files: [remote], unsupported: []),
+        checksum: (_, allowed) async {
+          account = 'other';
+          expect(allowed(), isFalse);
+          return 'a' * 64;
+        },
+        permitted: () => true,
+        expectedAccountId: 'account',
+        currentAccountId: () => account,
+      ),
+      history: history,
+      guard: Guard(),
+    );
+    await expectLater(
+      baseline.recordMatches(pairId: 'pair', networkPermitted: () => true),
+      throwsStateError,
+    );
+    expect(history.entries, isEmpty);
+    expect(history.saves, 0);
+  });
 }

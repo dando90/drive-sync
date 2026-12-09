@@ -9,16 +9,28 @@ class DriveSnapshotSource implements SnapshotSource {
     required this.scan,
     required this.checksum,
     required this.permitted,
+    required this.expectedAccountId,
+    required this.currentAccountId,
   });
 
   final Future<DriveInventoryResult> Function() scan;
   final Future<String> Function(DriveBinaryFile, bool Function()) checksum;
   final bool Function() permitted;
+  final String expectedAccountId;
+  final String? Function() currentAccountId;
 
   @override
   Future<LocalSnapshot> scanSnapshot() async {
+    bool allowed() =>
+        permitted() &&
+        expectedAccountId.isNotEmpty &&
+        currentAccountId() == expectedAccountId;
     void check() {
       if (!permitted()) throw StateError('Rete non consentita');
+      if (expectedAccountId.isEmpty ||
+          currentAccountId() != expectedAccountId) {
+        throw StateError('Account Google non corrispondente alla coppia');
+      }
     }
 
     check();
@@ -30,7 +42,7 @@ class DriveSnapshotSource implements SnapshotSource {
     final files = <StoredFile>[];
     for (final file in inventory.files) {
       check();
-      final digest = await checksum(file, permitted);
+      final digest = await checksum(file, allowed);
       check();
       if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) {
         throw const FormatException('Impronta Drive non valida');
