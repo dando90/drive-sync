@@ -172,4 +172,15 @@ void main() {
     await expectLater(run(), throwsStateError);
     expect(history.saves, 0);
   });
+  test('missing fingerprint prevents recording any initial history', () async {
+    final missing = FileVersion(
+      fingerprint: '',
+      modifiedAt: DateTime.utc(2025),
+    );
+    local.files = [file('valid', old), file('missing', missing)];
+    cloud.files = [file('valid', old), file('missing', missing)];
+    await expectLater(run(), throwsStateError);
+    expect(history.saves, 0);
+    expect(history.entries, isEmpty);
+  });
 }

@@ -104,6 +104,9 @@ class InitialBaseline {
           result.containsKey(file.path)) {
         throw FormatException('Percorso non valido o duplicato: ${file.path}');
       }
+      if (file.version.fingerprint.isEmpty) {
+        throw StateError('Impronta file non disponibile');
+      }
       result[file.path] = file.version;
     }
     for (final path in {...result.keys, ...directories}) {
