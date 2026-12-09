@@ -8,14 +8,22 @@ import 'sync_planner.dart';
 /// stores, every writer must share the same cross-process guard and the stores
 /// must provide complete scans and reliable content fingerprints.
 class InitialBaseline {
-  InitialBaseline({required this.local, required this.cloud, required this.history, required this.guard});
+  InitialBaseline({
+    required this.local,
+    required this.cloud,
+    required this.history,
+    required this.guard,
+  });
 
-  final FileStore local;
-  final FileStore cloud;
+  final SnapshotFileStore local;
+  final SnapshotFileStore cloud;
   final SyncHistory history;
   final SyncRunGuard guard;
 
-  Future<List<String>> recordMatches({required String pairId, required bool Function() networkPermitted}) async {
+  Future<List<String>> recordMatches({
+    required String pairId,
+    required bool Function() networkPermitted,
+  }) async {
     if (pairId.isEmpty) throw ArgumentError.value(pairId, 'pairId');
     void checkNetwork() {
       if (!networkPermitted()) throw StateError('Rete non consentita');
@@ -23,16 +31,22 @@ class InitialBaseline {
 
     checkNetwork();
     final lease = await guard.tryAcquire(pairId);
-    if (lease == null) throw StateError('Un’altra sincronizzazione è già attiva o richiede recupero');
+    if (lease == null) {
+      throw StateError(
+        'Un’altra sincronizzazione è già attiva o richiede recupero',
+      );
+    }
     try {
-      final previous = Map<String, PreviousVersions>.of(await history.load(pairId));
-      final localBefore = _index(await local.scan());
+      final previous = Map<String, PreviousVersions>.of(
+        await history.load(pairId),
+      );
+      final localBefore = _index(await local.scanSnapshot());
       checkNetwork();
-      final cloudBefore = _index(await cloud.scan());
+      final cloudBefore = _index(await cloud.scanSnapshot());
       checkNetwork();
-      final localAfter = _index(await local.scan());
+      final localAfter = _index(await local.scanSnapshot());
       checkNetwork();
-      final cloudAfter = _index(await cloud.scan());
+      final cloudAfter = _index(await cloud.scanSnapshot());
       checkNetwork();
       final recorded = <String>[];
       for (final path in localBefore.keys) {
@@ -41,9 +55,14 @@ class InitialBaseline {
         final b = cloudBefore[path];
         final a2 = localAfter[path];
         final b2 = cloudAfter[path];
-        if (a == null || b == null || a2 == null || b2 == null ||
-            a.fingerprint.isEmpty || a.fingerprint != b.fingerprint ||
-            !_unchanged(a, a2) || !_unchanged(b, b2)) {
+        if (a == null ||
+            b == null ||
+            a2 == null ||
+            b2 == null ||
+            a.fingerprint.isEmpty ||
+            a.fingerprint != b.fingerprint ||
+            !_unchanged(a, a2) ||
+            !_unchanged(b, b2)) {
           continue;
         }
         previous[path] = PreviousVersions(local: a2, cloud: b2);
@@ -59,17 +78,42 @@ class InitialBaseline {
   }
 
   bool _unchanged(FileVersion a, FileVersion b) =>
-      a.fingerprint == b.fingerprint && a.modifiedAt.isAtSameMomentAs(b.modifiedAt);
+      a.fingerprint == b.fingerprint &&
+      a.modifiedAt.isAtSameMomentAs(b.modifiedAt);
 
-  Map<String, FileVersion> _index(List<StoredFile> files) {
+  Map<String, FileVersion> _index(LocalSnapshot snapshot) {
     final result = <String, FileVersion>{};
-    for (final file in files) {
-      if (file.path.isEmpty || file.path.contains(r'\') ||
-          file.path.split('/').any((part) => part.isEmpty || part == '.' || part == '..') ||
+    final directories = <String>{};
+    bool validPath(String value) =>
+        value.isNotEmpty &&
+        !value.contains(r'\') &&
+        value
+            .split('/')
+            .every((part) => part.isNotEmpty && part != '.' && part != '..');
+    for (final directory in snapshot.directories) {
+      if (!validPath(directory) || !directories.add(directory)) {
+        throw FormatException('Cartella non valida o duplicata: $directory');
+      }
+    }
+    for (final file in snapshot.files) {
+      if (file.path.isEmpty ||
+          file.path.contains(r'\') ||
+          file.path
+              .split('/')
+              .any((part) => part.isEmpty || part == '.' || part == '..') ||
           result.containsKey(file.path)) {
         throw FormatException('Percorso non valido o duplicato: ${file.path}');
       }
       result[file.path] = file.version;
+    }
+    for (final path in {...result.keys, ...directories}) {
+      final parts = path.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        directories.add(parts.take(i).join('/'));
+      }
+    }
+    if (result.keys.any(directories.contains)) {
+      throw StateError('Scansione con conflitto file e cartella');
     }
     return result;
   }
