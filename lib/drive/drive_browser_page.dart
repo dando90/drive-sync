@@ -106,8 +106,13 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
           ..add(const DriveFolder(id: 'root', name: 'Il mio Drive'));
       });
       await _load();
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Accesso non riuscito: $error');
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Accesso non riuscito. Controlla la connessione e la configurazione Google, poi riprova.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -138,11 +143,12 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
           _folderVerified = true;
         });
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _folders = [];
-          _error = 'Lettura cartelle non riuscita: $error';
+          _error =
+              'Lettura cartelle non riuscita. Controlla la connessione e l’account Google, poi riprova.';
         });
       }
     } finally {
@@ -246,10 +252,11 @@ class _DriveBrowserPageState extends State<DriveBrowserPage> {
                                 'ID salvato. Se avevi già tentato l’accesso, riavvia l’app.',
                           );
                         }
-                      } catch (error) {
+                      } catch (_) {
                         if (mounted) {
                           setState(
-                            () => _error = 'Configurazione non valida: $error',
+                            () => _error =
+                                'Configurazione non valida. Controlla l’ID client OAuth web.',
                           );
                         }
                       }

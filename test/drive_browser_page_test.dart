@@ -57,6 +57,27 @@ void main() {
     );
   });
 
+  testWidgets('listing errors do not reveal technical request details', (
+    tester,
+  ) async {
+    final auth = BrowserAuth();
+    final client = MockClient(
+      (_) async => throw StateError('private-session-token'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DriveBrowserPage(auth: auth, client: client),
+      ),
+    );
+    await tester.tap(find.text('Accedi con Google'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Lettura cartelle non riuscita'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private-session-token'), findsNothing);
+  });
+
   testWidgets('account change during listing blocks selection', (tester) async {
     final auth = BrowserAuth();
     final response = Completer<http.Response>();
