@@ -232,7 +232,7 @@ void main() {
         await upload.run(
           pairId: 'pair',
           expectedAccountId: 'account',
-          currentAccountId: 'account',
+          currentAccountId: () => 'account',
           parentId: parent,
           relativePath: 'a/b/file.txt',
           expectedLocal: version,

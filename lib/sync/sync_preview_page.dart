@@ -285,7 +285,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       );
       _uploadClient = client;
       history = await _services.openHistory();
-      bool permitted() => mounted && _foreground && _allowed;
+      bool permitted() =>
+          mounted && _foreground && _allowed && _signIn.accountId == account;
       final sessions = SecureUploadSessions(vault: _services.vault);
       final lookup = DriveLookup(
         client: client,
@@ -338,7 +339,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final result = await operation.run(
         pairId: widget.pair.id,
         expectedAccountId: account,
-        currentAccountId: _signIn.accountId ?? '',
+        currentAccountId: () => _signIn.accountId,
         parentId: parent,
         relativePath: item.path,
         expectedLocal: expected,
@@ -406,7 +407,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (account == null || _signIn.accountId != account) {
         throw StateError('Accedi nuovamente e verifica l’account Google');
       }
-      bool permitted() => mounted && _foreground && _allowed;
+      bool permitted() =>
+          mounted && _foreground && _allowed && _signIn.accountId == account;
       if (!permitted()) {
         throw StateError('Rete non consentita o app non attiva');
       }

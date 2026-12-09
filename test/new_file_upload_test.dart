@@ -39,9 +39,13 @@ class MemoryVault implements SecretVault {
 class MemoryHistory implements SyncHistory {
   final values = <String, PreviousVersions>{};
   bool failNextSave = false;
+  void Function()? onLoad;
   @override
-  Future<Map<String, PreviousVersions>> load(String pairId) async =>
-      Map.of(values);
+  Future<Map<String, PreviousVersions>> load(String pairId) async {
+    onLoad?.call();
+    return Map.of(values);
+  }
+
   @override
   Future<void> save(
     String pairId,
@@ -199,10 +203,11 @@ void main() {
   Future<NewUploadResult> run({
     Future<FileVersion?> Function()? verify,
     Future<bool> Function()? verifyParent,
+    String? Function()? account,
   }) => upload.run(
     pairId: 'pair',
     expectedAccountId: 'account',
-    currentAccountId: 'account',
+    currentAccountId: account ?? () => 'account',
     parentId: 'parent',
     relativePath: 'file.txt',
     expectedLocal: version,
@@ -242,6 +247,40 @@ void main() {
     expect(history.values['file.txt']!.cloud!.fingerprint, digest);
     expect(vault.values, isEmpty);
     expect(guard.held, isFalse);
+  });
+  test(
+    'account change during upload prevents history and preserves recovery',
+    () async {
+      var account = 'account';
+      var checks = 0;
+      await expectLater(
+        run(
+          account: () => account,
+          verify: () async {
+            checks++;
+            if (checks == 2) account = 'other';
+            return version;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(remote.uploaded, isTrue);
+      expect(history.values, isEmpty);
+      expect(vault.values, isNotEmpty);
+      expect(guard.held, isFalse);
+    },
+  );
+  test('account change during final history read prevents recording', () async {
+    var account = 'account';
+    var reads = 0;
+    history.onLoad = () {
+      reads++;
+      if (reads == 2) account = 'other';
+    };
+    await expectLater(run(account: () => account), throwsStateError);
+    expect(remote.uploaded, isTrue);
+    expect(history.values, isEmpty);
+    expect(vault.values, isNotEmpty);
   });
   test(
     'restarts using the same ID when the session expires during a chunk',
@@ -331,7 +370,7 @@ void main() {
     await upload.run(
       pairId: 'pair',
       expectedAccountId: 'account',
-      currentAccountId: 'account',
+      currentAccountId: () => 'account',
       parentId: 'parent',
       relativePath: 'file.txt',
       expectedLocal: empty,
@@ -357,7 +396,7 @@ void main() {
       Future<NewUploadResult> send() => upload.run(
         pairId: 'pair',
         expectedAccountId: 'account',
-        currentAccountId: 'account',
+        currentAccountId: () => 'account',
         parentId: 'parent',
         relativePath: 'file.txt',
         expectedLocal: empty,

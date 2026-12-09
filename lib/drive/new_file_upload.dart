@@ -29,7 +29,8 @@ class NewUploadResult {
 }
 
 /// First-transfer building block: creates only a previously absent binary file.
-/// It never replaces or deletes an existing Drive object. Not wired to the UI.
+/// It never replaces or deletes an existing Drive object. Used by the manual
+/// upload flow; the broader synchronization engine remains separate.
 class NewFileUpload {
   NewFileUpload({
     required this.guard,
@@ -49,7 +50,7 @@ class NewFileUpload {
   Future<NewUploadResult> run({
     required String pairId,
     required String expectedAccountId,
-    required String currentAccountId,
+    required String? Function() currentAccountId,
     required String parentId,
     required String relativePath,
     required FileVersion expectedLocal,
@@ -61,9 +62,11 @@ class NewFileUpload {
   }) async {
     if (pairId.isEmpty ||
         expectedAccountId.isEmpty ||
-        expectedAccountId != currentAccountId) {
+        expectedAccountId != currentAccountId()) {
       throw StateError('Account Google non corrispondente alla coppia');
     }
+    bool allowed() =>
+        networkPermitted() && currentAccountId() == expectedAccountId;
     final parts = relativePath.split('/');
     if (relativePath.isEmpty ||
         relativePath.contains(r'\') ||
@@ -77,7 +80,7 @@ class NewFileUpload {
                 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')) {
       throw const FormatException('File non supportato o impronta non valida');
     }
-    if (!networkPermitted()) throw StateError('Rete non consentita');
+    if (!allowed()) throw StateError('Rete o account non consentiti');
     final lease = await guard.tryAcquire(pairId);
     if (lease == null) {
       throw StateError(
@@ -96,7 +99,7 @@ class NewFileUpload {
           initialLocal.fingerprint != expectedLocal.fingerprint) {
         throw StateError('Il file locale è cambiato prima del trasferimento');
       }
-      if (!networkPermitted()) throw StateError('Rete non consentita');
+      if (!allowed()) throw StateError('Rete o account non consentiti');
       final canonicalParent = await lookup.canonicalFolderId(parentId);
       if (verifyParent != null && !await verifyParent()) {
         throw StateError('Percorso della cartella Drive cambiato');
@@ -109,10 +112,7 @@ class NewFileUpload {
         relativePath,
         expectedLocal.fingerprint,
       );
-      final fileId = await ids.reserve(
-        identity,
-        networkPermitted: networkPermitted,
-      );
+      final fileId = await ids.reserve(identity, networkPermitted: allowed);
       final before = await lookup.findByName(canonicalParent, name);
       if (before.any((entry) => entry.id != fileId) || before.length > 1) {
         throw StateError('Esiste già un elemento Drive con questo nome');
@@ -126,7 +126,7 @@ class NewFileUpload {
             parentId: canonicalParent,
             newFileId: fileId,
             source: source,
-            networkPermitted: networkPermitted,
+            networkPermitted: allowed,
             onProgress: onProgress,
           );
         }
@@ -134,7 +134,7 @@ class NewFileUpload {
         try {
           await transfer();
         } on ExpiredUploadSession {
-          if (!networkPermitted()) throw StateError('Rete non consentita');
+          if (!allowed()) throw StateError('Rete o account non consentiti');
           final now = await lookup.findByName(canonicalParent, name);
           if (now.length > 1 || now.any((entry) => entry.id != fileId)) {
             throw StateError('Esiste già un elemento Drive con questo nome');
@@ -152,7 +152,7 @@ class NewFileUpload {
             if (verifyParent != null && !await verifyParent()) {
               throw StateError('Percorso della cartella Drive cambiato');
             }
-            if (!networkPermitted()) throw StateError('Rete non consentita');
+            if (!allowed()) throw StateError('Rete o account non consentiti');
             // Reuse the same reserved ID. Drive rejects an already-used ID;
             // never allocate a replacement after an ambiguous response.
             await uploader.sessions.remove(identity);
@@ -172,10 +172,7 @@ class NewFileUpload {
       if (remote.size != source.length) {
         throw StateError('Dimensione del file Drive non corrispondente');
       }
-      final digest = await checksum.resolve(
-        remote,
-        networkPermitted: networkPermitted,
-      );
+      final digest = await checksum.resolve(remote, networkPermitted: allowed);
       if (digest != expectedLocal.fingerprint) {
         throw StateError(
           'Il contenuto su Drive non coincide: verifica manuale necessaria',
@@ -189,8 +186,9 @@ class NewFileUpload {
       if (verifyParent != null && !await verifyParent()) {
         throw StateError('Percorso della cartella Drive cambiato');
       }
-      if (!networkPermitted()) throw StateError('Rete non consentita');
+      if (!allowed()) throw StateError('Rete o account non consentiti');
       final current = await history.load(pairId);
+      if (!allowed()) throw StateError('Rete o account non consentiti');
       if (current.containsKey(relativePath)) {
         throw StateError('Lo storico è cambiato durante il trasferimento');
       }
