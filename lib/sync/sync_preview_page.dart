@@ -624,7 +624,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(
           () => _error =
-              'Anteprima non disponibile: ${localErrorMessage(error) ?? error}',
+              'Anteprima non disponibile: ${previewErrorMessage(error)}',
         );
       }
     } finally {

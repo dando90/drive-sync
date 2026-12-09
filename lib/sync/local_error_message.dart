@@ -19,6 +19,10 @@ String uploadErrorMessage(Object error) {
   if (local != null) return local;
   if (error is StateError) {
     final message = error.message;
+    if (message == 'Rete o account non consentiti' ||
+        message == 'Account Google non corrispondente alla coppia') {
+      return 'La rete non è consentita oppure l’account Google è cambiato. Controlla la rete e accedi con l’account associato alla coppia, poi ricalcola l’anteprima.';
+    }
     if (message ==
         'La cartella non è più vuota o non è disponibile: ricalcola l’anteprima') {
       return 'La cartella non è più vuota o non è disponibile. Ricalcola l’anteprima.';
@@ -41,9 +45,31 @@ String uploadErrorMessage(Object error) {
   return 'Non è stato possibile completare o verificare il caricamento. Il file potrebbe essere già presente su Drive; ricalcola l’anteprima per verificare e riprendere.';
 }
 
+/// Preview errors can contain provider URIs or HTTP request details.
+String previewErrorMessage(Object error) {
+  final local = localErrorMessage(error);
+  if (local != null) return local;
+  if (error is StateError) {
+    if (error.message == 'Rete non consentita') {
+      return 'Rete non consentita. Controlla la connessione e le impostazioni di rete.';
+    }
+    if (error.message == 'Rete o account non consentiti' ||
+        error.message ==
+            'L’account scelto è diverso da quello associato alla coppia') {
+      return 'La rete non è consentita oppure l’account Google è diverso da quello associato alla coppia. Controlla la rete e l’account, poi riprova.';
+    }
+  }
+  return 'Non è stato possibile calcolare l’anteprima. Controlla la connessione e le cartelle selezionate, poi riprova.';
+}
+
 String directoryErrorMessage(Object error) {
   final local = localErrorMessage(error);
   if (local != null) return local;
+  if (error is StateError &&
+      (error.message == 'Rete o account non consentiti' ||
+          error.message == 'Account Google non corrispondente alla coppia')) {
+    return 'Controlla la rete e l’account Google associato alla coppia, poi ricalcola l’anteprima. Una cartella potrebbe essere già stata creata su Drive.';
+  }
   if (error is StateError &&
       error.message ==
           'La cartella non è più vuota o non è disponibile: ricalcola l’anteprima') {

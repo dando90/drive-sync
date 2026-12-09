@@ -34,4 +34,18 @@ void main() {
     expect(text, contains('potrebbe essere già presente'));
     expect(text, isNot(contains('private-session')));
   });
+  test('explains changed authorization without exposing request details', () {
+    expect(
+      uploadErrorMessage(StateError('Rete o account non consentiti')),
+      contains('account Google'),
+    );
+    expect(
+      previewErrorMessage(StateError('Rete non consentita')),
+      contains('Rete non consentita'),
+    );
+    expect(
+      previewErrorMessage(StateError('https://example.com/private-token')),
+      isNot(contains('private-token')),
+    );
+  });
 }
