@@ -15,8 +15,8 @@ class InitialBaseline {
     required this.guard,
   });
 
-  final SnapshotFileStore local;
-  final SnapshotFileStore cloud;
+  final SnapshotSource local;
+  final SnapshotSource cloud;
   final SyncHistory history;
   final SyncRunGuard guard;
 

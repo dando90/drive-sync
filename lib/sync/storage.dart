@@ -28,9 +28,12 @@ abstract interface class FileStore {
 
 /// A complete inventory includes empty directories and all file/directory
 /// collisions; it must throw rather than hide incomplete results.
-abstract interface class SnapshotFileStore implements FileStore {
+abstract interface class SnapshotSource {
   Future<LocalSnapshot> scanSnapshot();
 }
+
+abstract interface class SnapshotFileStore
+    implements FileStore, SnapshotSource {}
 
 /// A store able to enforce version preconditions at the actual mutation.
 /// Implementations must reject a changed or ambiguous target without modifying
