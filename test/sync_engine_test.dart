@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 class MemoryStore implements ConditionalFileStore {
   final Map<String, String> files = {};
   final Map<String, DateTime> modified = {};
+  final Set<String> directories = {};
   int scans = 0;
   void Function(int)? onScan;
   bool failWrite = false;
@@ -53,6 +54,10 @@ class MemoryStore implements ConditionalFileStore {
     files.remove(path);
     afterDelete?.call();
   }
+
+  @override
+  Future<LocalSnapshot> scanSnapshot() async =>
+      LocalSnapshot(files: await scan(), directories: directories.toList());
 
   @override
   Future<List<StoredFile>> scan() async {
@@ -115,6 +120,75 @@ void main() {
     cloud = MemoryStore();
     history = MemoryHistory();
     engine = SyncEngine(local: local, cloud: cloud, history: history);
+  });
+
+  test(
+    'a directory replacing a tracked file is a conflict, not a deletion',
+    () async {
+      local.files['a'] = 'original';
+      cloud.files['a'] = 'original';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      cloud.files.remove('a');
+      cloud.directories.add('a');
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(report.conflicts, contains('a'));
+      expect(local.files['a'], 'original');
+      expect(history.histories['1']!['a']!.cloud!.fingerprint, 'original');
+    },
+  );
+
+  test(
+    'a file replacing a parent directory does not delete tracked descendants',
+    () async {
+      local.files['a/b'] = 'original';
+      cloud.files['a/b'] = 'original';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      cloud.files
+        ..remove('a/b')
+        ..['a'] = 'other';
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(report.conflicts, contains('a/b'));
+      expect(local.files['a/b'], 'original');
+      expect(cloud.files['a'], 'other');
+    },
+  );
+
+  test('a directory appearing before mutation prevents deletion', () async {
+    local.files['a'] = 'original';
+    cloud.files['a'] = 'original';
+    await engine.run(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    cloud.files.remove('a');
+    cloud.scans = 0;
+    cloud.onScan = (count) {
+      if (count == 2) cloud.directories.add('a');
+    };
+    final report = await engine.run(
+      pairId: '1',
+      direction: SyncDirection.bidirectional,
+      networkPermitted: () => true,
+    );
+    expect(report.conflicts, contains('a'));
+    expect(local.files['a'], 'original');
   });
 
   test('preserves a destination created after the last scan', () async {

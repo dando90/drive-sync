@@ -30,21 +30,25 @@ class SyncEngine {
     final previous = Map<String, PreviousVersions>.of(
       await history.load(pairId),
     );
-    final localFiles = _index(await local.scan());
+    final localSnapshot = _index(await local.scanSnapshot());
     checkNetwork();
-    final cloudFiles = _index(await cloud.scan());
+    final cloudSnapshot = _index(await cloud.scanSnapshot());
     checkNetwork();
     final paths = {
       ...previous.keys,
-      ...localFiles.keys,
-      ...cloudFiles.keys,
+      ...localSnapshot.files.keys,
+      ...cloudSnapshot.files.keys,
     }.toList()..sort();
     final conflicts = <String>[];
     var completed = 0;
     for (final path in paths) {
       checkNetwork();
-      final localVersion = localFiles[path]?.version;
-      final cloudVersion = cloudFiles[path]?.version;
+      if (_typeConflict(path, localSnapshot, cloudSnapshot)) {
+        conflicts.add(path);
+        continue;
+      }
+      final localVersion = localSnapshot.files[path]?.version;
+      final cloudVersion = cloudSnapshot.files[path]?.version;
       final action = _planner.decide(
         direction: direction,
         local: localVersion,
@@ -58,12 +62,19 @@ class SyncEngine {
       }
       // Re-read metadata before mutating: a stale scan must not overwrite edits.
       if (action != SyncAction.none) {
-        final currentLocal = _index(await local.scan())[path]?.version;
+        final currentLocalSnapshot = _index(await local.scanSnapshot());
         checkNetwork();
-        final currentCloud = _index(await cloud.scan())[path]?.version;
+        final currentCloudSnapshot = _index(await cloud.scanSnapshot());
         checkNetwork();
-        if (!_unchanged(currentLocal, localVersion) ||
-            !_unchanged(currentCloud, cloudVersion)) {
+        if (_typeConflict(path, currentLocalSnapshot, currentCloudSnapshot) ||
+            !_unchanged(
+              currentLocalSnapshot.files[path]?.version,
+              localVersion,
+            ) ||
+            !_unchanged(
+              currentCloudSnapshot.files[path]?.version,
+              cloudVersion,
+            )) {
           conflicts.add(path);
           continue;
         }
@@ -90,10 +101,15 @@ class SyncEngine {
           break;
       }
       checkNetwork();
-      final verifiedLocal = _index(await local.scan())[path]?.version;
+      final verifiedLocalSnapshot = _index(await local.scanSnapshot());
       checkNetwork();
-      final verifiedCloud = _index(await cloud.scan())[path]?.version;
+      final verifiedCloudSnapshot = _index(await cloud.scanSnapshot());
       checkNetwork();
+      if (_typeConflict(path, verifiedLocalSnapshot, verifiedCloudSnapshot)) {
+        throw StateError('Conflitto file e cartella: $path');
+      }
+      final verifiedLocal = verifiedLocalSnapshot.files[path]?.version;
+      final verifiedCloud = verifiedCloudSnapshot.files[path]?.version;
       final valid = switch (action) {
         SyncAction.upload =>
           verifiedLocal != null &&
@@ -137,9 +153,27 @@ class SyncEngine {
     );
   }
 
-  Map<String, StoredFile> _index(List<StoredFile> files) {
+  _Snapshot _index(LocalSnapshot snapshot) {
     final result = <String, StoredFile>{};
-    for (final file in files) {
+    final directories = <String>{};
+    bool validPath(String value) =>
+        value.isNotEmpty &&
+        !value.contains(r'\') &&
+        value.split('/').every((p) => p.isNotEmpty && p != '.' && p != '..');
+    void addParents(String value) {
+      final parts = value.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        directories.add(parts.take(i).join('/'));
+      }
+    }
+
+    for (final directory in snapshot.directories) {
+      if (!validPath(directory) || !directories.add(directory)) {
+        throw StateError('Cartella non valida o duplicata: $directory');
+      }
+      // Explicit directories can include implicit parents in any order.
+    }
+    for (final file in snapshot.files) {
       final parts = file.path.split('/');
       if (file.path.isEmpty ||
           parts.any((p) => p.isEmpty || p == '.' || p == '..') ||
@@ -153,8 +187,32 @@ class SyncEngine {
         throw StateError('Impronta file non disponibile');
       }
       result[file.path] = file;
+      addParents(file.path);
     }
-    return result;
+    for (final directory in snapshot.directories) {
+      addParents(directory);
+    }
+    if (result.keys.any(directories.contains)) {
+      throw StateError('Scansione con conflitto file e cartella');
+    }
+    return _Snapshot(result, directories);
+  }
+
+  bool _typeConflict(String path, _Snapshot local, _Snapshot cloud) {
+    if ((local.files.containsKey(path) && cloud.directories.contains(path)) ||
+        (cloud.files.containsKey(path) && local.directories.contains(path)) ||
+        (local.directories.contains(path) && !local.files.containsKey(path)) ||
+        (cloud.directories.contains(path) && !cloud.files.containsKey(path))) {
+      return true;
+    }
+    final parts = path.split('/');
+    for (var i = 1; i < parts.length; i++) {
+      final parent = parts.take(i).join('/');
+      if (local.files.containsKey(parent) || cloud.files.containsKey(parent)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _same(FileVersion? a, FileVersion? b) =>
@@ -165,4 +223,10 @@ class SyncEngine {
       : b != null &&
             a.fingerprint == b.fingerprint &&
             a.modifiedAt.isAtSameMomentAs(b.modifiedAt);
+}
+
+class _Snapshot {
+  _Snapshot(this.files, this.directories);
+  final Map<String, StoredFile> files;
+  final Set<String> directories;
 }

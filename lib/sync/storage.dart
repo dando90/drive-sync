@@ -28,10 +28,14 @@ abstract interface class FileStore {
 
 /// A store able to enforce version preconditions at the actual mutation.
 /// Implementations must reject a changed or ambiguous target without modifying
-/// it; null means that the target must still be absent. Reads must return the
+/// it, including collisions with a directory or a file in a parent component;
+/// null means that the target must still be absent. Reads must return the
 /// expected immutable content or fail without allowing a partial write to be
 /// committed. A preflight scan alone does not satisfy this contract.
 abstract interface class ConditionalFileStore implements FileStore {
+  /// Complete inventory of files and directories, including empty ones.
+  /// A file/directory collision must never be treated as a missing file.
+  Future<LocalSnapshot> scanSnapshot();
   Stream<Uint8List> readIfUnchanged(String path, FileVersion expected);
   Future<void> writeIfUnchanged(
     String path,
