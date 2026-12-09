@@ -50,16 +50,22 @@ class PolicyHttpClient extends http.BaseClient {
     try {
       // Some clients or providers can take time to react to cancellation.
       // Release the caller promptly while still disposing of a late response.
-      final pending = _inner.send(copy).then((response) {
+      final readOnly = request.method == 'GET' || request.method == 'HEAD';
+      final pending = _inner.send(copy).then((response) async {
         if (abort.isCompleted) {
-          unawaited(response.stream.listen(null).cancel().catchError((_) {}));
+          final cancellation = response.stream.listen(null).cancel();
+          if (readOnly) {
+            unawaited(cancellation.catchError((_) {}));
+          } else {
+            await cancellation;
+          }
           throw http.RequestAbortedException(request.url);
         }
         return response;
       });
       // Mutating requests retain their caller until the client settles: an
       // abandoned write could still complete after a new operation starts.
-      final response = request.method == 'GET' || request.method == 'HEAD'
+      final response = readOnly
           ? await Future.any([
               pending,
               abort.future.then<http.StreamedResponse>(
@@ -68,21 +74,42 @@ class PolicyHttpClient extends http.BaseClient {
             ])
           : await pending;
       if (abort.isCompleted) {
-        unawaited(response.stream.listen(null).cancel().catchError((_) {}));
+        final cancellation = response.stream.listen(null).cancel();
+        if (readOnly) {
+          unawaited(cancellation.catchError((_) {}));
+        } else {
+          await cancellation;
+        }
         throw http.RequestAbortedException(request.url);
       }
       Stream<List<int>> forward() async* {
+        final iterator = StreamIterator<List<int>>(response.stream);
         try {
-          await for (final chunk in response.stream) {
+          while (true) {
+            final next = iterator.moveNext();
+            final hasNext = readOnly
+                ? await Future.any([
+                    next,
+                    abort.future.then<bool>(
+                      (_) => throw http.RequestAbortedException(request.url),
+                    ),
+                  ])
+                : await next;
+            if (!hasNext) break;
             if (abort.isCompleted) {
               throw http.RequestAbortedException(request.url);
             }
-            yield chunk;
+            yield iterator.current;
           }
           if (abort.isCompleted) {
             throw http.RequestAbortedException(request.url);
           }
         } finally {
+          if (readOnly) {
+            unawaited(iterator.cancel().catchError((_) {}));
+          } else {
+            await iterator.cancel();
+          }
           cleanup();
         }
       }

@@ -25,6 +25,46 @@ class LateResponseClient extends http.BaseClient {
 }
 
 void main() {
+  for (final interruption in ['network', 'close']) {
+    test('interrupts a stalled response body on $interruption', () async {
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final inner = LateResponseClient();
+      final client = PolicyHttpClient(
+        inner,
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+      );
+      final cancelled = Completer<void>();
+      final body = StreamController<List<int>>(
+        onCancel: () {
+          cancelled.complete();
+        },
+      );
+      events.add(NetworkKind.wifi);
+      final result = client.get(Uri.https('example.com'));
+      final assertion = expectLater(
+        result,
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      inner.ready.complete(http.StreamedResponse(body.stream, 200));
+      await Future<void>.delayed(Duration.zero);
+      body.add([1]);
+      await Future<void>.delayed(Duration.zero);
+      if (interruption == 'network') {
+        events.add(NetworkKind.mobile);
+      } else {
+        client.close();
+      }
+      await assertion.timeout(const Duration(seconds: 2));
+      await cancelled.future.timeout(const Duration(seconds: 2));
+      await body.close();
+      client.close();
+      await gate.dispose();
+      await events.close();
+    });
+  }
   test('a cancelled write remains pending until the client settles', () async {
     final events = StreamController<NetworkKind>(sync: true);
     final gate = NetworkGate(events.stream);
