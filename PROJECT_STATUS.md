@@ -28,6 +28,7 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 - L'inventario Drive rifiuta inoltre identificativi ripetuti anche con nomi o percorsi diversi, e inventario e ricerche ricontrollano la rete dopo la preparazione delle credenziali e dopo ogni risposta. Analisi e 46 test mirati passati; le modifiche non sono ancora in un APK provato sul Pixel. Questo rilevamento non impedisce modifiche concorrenti fra le pagine.
 - Anche il selettore delle cartelle Drive rifiuta identificativi vuoti o ripetuti tra le pagine, senza confondere cartelle distinte che hanno lo stesso nome. Analisi e 14 test mirati di selezione e inventario passati; la modifica non è ancora verificata sul Pixel.
 - Il selettore Drive consente ora la conferma solo dopo una lettura riuscita e verifica che l'account non sia cambiato durante o dopo la lettura; è possibile scegliere un altro account anche dopo l'accesso. Analisi e 12 test mirati, inclusi tre test d'interfaccia, passati; modifica non ancora verificata sul Pixel.
+- Un ulteriore test d'interfaccia conferma che il cambio account riporta il selettore alla radice del nuovo Drive. Quattro test mirati del selettore passati; la prova reale del cambio account resta da fare.
 
 ## Ultima prova e build
 

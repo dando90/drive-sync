@@ -11,9 +11,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class BrowserAuth implements DriveAuth {
   @override
   String? accountId = 'account';
+  String nextAccount = 'other';
   @override
-  Future<String> signIn({required String webClientId}) async =>
-      'user@example.com';
+  Future<String> signIn({required String webClientId}) async {
+    accountId ??= nextAccount;
+    return 'user@example.com';
+  }
+
   @override
   Future<Map<String, String>> headers() async => {};
   @override
@@ -102,5 +106,37 @@ void main() {
           .onPressed,
       isNull,
     );
+  });
+
+  testWidgets('switching account returns to the new Drive root', (
+    tester,
+  ) async {
+    final auth = BrowserAuth();
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      final query = request.url.queryParameters['q']!;
+      requests.add(query);
+      return http.Response(
+        query.contains("'root'")
+            ? '{"files":[{"id":"folder","name":"Cartella"}]}'
+            : '{"files":[]}',
+        200,
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DriveBrowserPage(auth: auth, client: client),
+      ),
+    );
+    await tester.tap(find.text('Accedi con Google'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cartella'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cartella: Cartella'), findsOneWidget);
+    await tester.tap(find.text('Usa un altro account'));
+    await tester.pumpAndSettle();
+    expect(auth.accountId, 'other');
+    expect(find.text('Cartella: Il mio Drive'), findsOneWidget);
+    expect(requests.last, contains("'root'"));
   });
 }
