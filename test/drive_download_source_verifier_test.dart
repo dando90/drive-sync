@@ -41,6 +41,9 @@ void main() {
         version: version,
       );
       await check();
+      remote.removeParentAfterUpload = true;
+      await expectLater(check(), throwsFormatException);
+      remote.removeParentAfterUpload = false;
       await expectLater(check(parent: 'other'), throwsStateError);
       remote.collideAfterUpload = true;
       await expectLater(check(), throwsStateError);

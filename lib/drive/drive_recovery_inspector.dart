@@ -33,7 +33,7 @@ class DriveRecoveryInspector {
         parts.any((part) => part.isEmpty || part == '.' || part == '..')) {
       throw const FormatException('Percorso Drive non valido');
     }
-    final parent = await DriveFolderPath(lookup).resolve(
+    final parent = await DriveFolderPath(lookup).resolveVerified(
       rootId: root,
       relativePath: parts.take(parts.length - 1).join('/'),
       networkPermitted: permitted,
