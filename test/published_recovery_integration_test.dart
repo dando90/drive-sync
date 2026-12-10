@@ -69,12 +69,13 @@ void main() {
         nextPhase: 'published',
         documentId: 'content://provider/document/file',
       );
+      var localUri = 'content://provider/document/other';
       messenger.setMockMethodCallHandler(
         channel,
         (call) async => [
           {
             'path': 'file.txt',
-            'uri': 'content://provider/document/file',
+            'uri': localUri,
             'size': 3,
             'sha256': digest,
             'modifiedMillis': version.modifiedAt.millisecondsSinceEpoch,
@@ -98,7 +99,11 @@ void main() {
         ),
         permitted: () => true,
       );
-      await SqliteDownloadRecovery(journal: journal, guard: MemoryGuard()).run(
+      final recovery = SqliteDownloadRecovery(
+        journal: journal,
+        guard: MemoryGuard(),
+      );
+      Future<void> runRecovery() => recovery.run(
         pairId: 'pair',
         path: 'file.txt',
         currentAccountId: () => 'account',
@@ -106,6 +111,11 @@ void main() {
         inspectLocal: local.inspect,
         inspectRemote: drive.inspect,
       );
+      await expectLater(runRecovery(), throwsStateError);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+      localUri = 'content://provider/document/file';
+      await runRecovery();
       expect(await journal.load('pair', 'file.txt'), isNull);
       expect(
         (await SqliteSyncHistory(

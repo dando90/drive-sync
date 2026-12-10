@@ -61,7 +61,7 @@ void main() {
     'Android recovery re-scans the exact path and propagates lost access',
     () async {
       messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'scanRelativeFile');
+        expect(call.method, 'inspectRelativeFile');
         expect(call.arguments['name'], 'file.txt');
         return [
           {
