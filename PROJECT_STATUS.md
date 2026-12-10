@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+Il coordinatore sperimentale dei download può ripartire dopo una copia privata corrotta. Prima della creazione locale scarta soltanto il temporaneo non verificabile e conserva l'operazione nel registro. Il successivo tentativo riparte da zero. Se la creazione locale è già iniziata, conserva la copia privata e il registro per il recupero. Questo percorso non è ancora collegato all'app.
+
 L'utente ha riferito esito positivo della prova raggruppata del 1 dicembre (cartelle vuote, avanzamento e upload), senza dettagli separati sui singoli sottocasi. La ripresa di sessioni realmente scadute resta verificata solo in simulazione.
 
 È in preparazione il download di nuovi file: un archivio temporaneo privato conserva i dati parziali identificandoli per account, file, versione e destinazione; verifica dimensione e SHA-256 prima della pubblicazione. Il protocollo verifica anche la versione Drive prima della pubblicazione. Un coordinatore preliminare rifiuta destinazioni esistenti e aggiorna lo storico solo dopo verifica; test simulati coprono ripresa, file remoto modificato, collisione e storico fallito. **Non è collegato all'app**: manca un adattatore Android capace di pubblicazione condizionale e recupero sicuro con SAF, oltre ai test reali. Un'interruzione dopo pubblicazione ma prima dello storico richiede ancora riconciliazione; non sostituire file esistenti né presentare il download come funzionante.

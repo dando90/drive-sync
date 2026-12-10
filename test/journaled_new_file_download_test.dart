@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drivesync/drive/drive_download.dart';
@@ -176,6 +177,37 @@ void main() {
         source.fingerprint,
       );
       expect(await buffer.length(), 3);
+    },
+  );
+
+  test(
+    'retries a corrupt private download without touching the destination',
+    () async {
+      await buffer.append(Uint8List.fromList([0, 0]));
+      await expectLater(
+        run(
+          MockClient((request) async {
+            expect(request.headers['range'], 'bytes=2-');
+            return http.Response.bytes(
+              [99],
+              206,
+              headers: {'content-range': 'bytes 2-2/3'},
+            );
+          }),
+        ),
+        throwsA(isA<InvalidDownloadBuffer>()),
+      );
+      expect(await buffer.length(), 0);
+      expect(destination.createCalls, 0);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'prepared');
+      await run(
+        MockClient((request) async {
+          expect(request.headers['range'], isNull);
+          return http.Response.bytes([97, 98, 99], 200);
+        }),
+      );
+      expect(destination.bytes, [97, 98, 99]);
+      expect(destination.createCalls, 1);
     },
   );
 

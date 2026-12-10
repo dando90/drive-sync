@@ -110,14 +110,21 @@ class JournaledNewFileDownload {
       check();
       await verifyRemote();
       check();
-      await downloader.downloadToBuffer(
-        fileId: source.sourceId,
-        expectedSize: source.size,
-        sha256: source.fingerprint,
-        buffer: buffer,
-        networkPermitted: allowed,
-        verifyRemote: verifyRemote,
-      );
+      try {
+        await downloader.downloadToBuffer(
+          fileId: source.sourceId,
+          expectedSize: source.size,
+          sha256: source.fingerprint,
+          buffer: buffer,
+          networkPermitted: allowed,
+          verifyRemote: verifyRemote,
+        );
+      } on InvalidDownloadBuffer {
+        // Only a private copy can be discarded here. After creation starts,
+        // keep the evidence needed to reconcile the visible destination.
+        if (pending.phase == 'prepared') await buffer.discard();
+        rethrow;
+      }
       check();
       await buffer.withVerifiedFile(
         (file) =>

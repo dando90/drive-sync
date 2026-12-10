@@ -7,6 +7,12 @@ import 'package:path/path.dart' as path;
 
 import '../drive/drive_download.dart';
 
+/// Stable private contents failed verification. This says nothing about the
+/// remote file or any document already created in the destination.
+class InvalidDownloadBuffer extends StateError {
+  InvalidDownloadBuffer() : super('Copia temporanea del download non valida');
+}
+
 /// Identifies the precise source version and destination of a partial download.
 class DownloadStageIdentity {
   const DownloadStageIdentity({
@@ -84,7 +90,10 @@ class PrivateDownloadStage implements DownloadStage, DownloadBuffer {
   @override
   Future<int> length() async {
     await _ensureSafeFile();
-    return await _file.exists() ? _file.length() : 0;
+    if (!await _file.exists()) return 0;
+    final size = await _file.length();
+    if (size > identity.size) throw InvalidDownloadBuffer();
+    return size;
   }
 
   @override
@@ -130,11 +139,10 @@ class PrivateDownloadStage implements DownloadStage, DownloadBuffer {
     }
     final digest = (await sha256Hash(_file)).toString();
     final after = await _file.stat();
-    if (digest != sha256 ||
-        after.size != before.size ||
-        after.modified != before.modified) {
+    if (after.size != before.size || after.modified != before.modified) {
       throw StateError('Verifica download non riuscita');
     }
+    if (digest != sha256) throw InvalidDownloadBuffer();
   }
 
   /// Only for a caller holding the run guard. The operation must retain the
