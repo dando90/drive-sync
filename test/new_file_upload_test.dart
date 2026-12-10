@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:drivesync/drive/drive_checksum_resolver.dart';
 import 'package:drivesync/drive/drive_id_reservations.dart';
 import 'package:drivesync/drive/drive_lookup.dart';
+import 'package:drivesync/drive/drive_folder_path.dart';
 import 'package:drivesync/drive/new_file_upload.dart';
 import 'package:drivesync/drive/resumable_upload.dart';
 import 'package:drivesync/drive/secure_upload_sessions.dart';
@@ -99,12 +100,23 @@ class Remote {
   bool expireSession = false;
   bool rejectCreate = false;
   bool expireChunk = false;
+  bool removeParentAfterUpload = false;
   void Function()? onExpire;
   int createRequests = 0;
   int size = 3;
   String checksum = digest;
   late final client = MockClient((request) async {
     final path = request.url.path;
+    if (path == '/drive/v3/files/parent') {
+      return http.Response(
+        jsonEncode({
+          'id': 'parent',
+          'mimeType': 'application/vnd.google-apps.folder',
+          'trashed': removeParentAfterUpload && uploaded,
+        }),
+        200,
+      );
+    }
     if (path == '/drive/v3/files/generateIds') {
       return http.Response('{"ids":["file-id"]}', 200);
     }
@@ -215,6 +227,37 @@ void main() {
     verifyLocal: verify ?? () async => version,
     verifyParent: verifyParent,
     networkPermitted: () => true,
+  );
+
+  test(
+    'selected folder disappearing after upload leaves recovery data and history intact',
+    () async {
+      remote.removeParentAfterUpload = true;
+      final resolver = DriveFolderPath(upload.lookup);
+      await expectLater(
+        run(
+          verifyParent: () async =>
+              await resolver.resolveVerified(
+                rootId: 'parent',
+                relativePath: '',
+                networkPermitted: () => true,
+              ) ==
+              'parent',
+        ),
+        throwsFormatException,
+      );
+      expect(remote.uploaded, isTrue);
+      expect(history.values, isEmpty);
+      expect(guard.held, isFalse);
+      final identity = newUploadIdentity(
+        'pair',
+        'account',
+        'parent',
+        'file.txt',
+        digest,
+      );
+      expect(await upload.ids.findReserved(identity), 'file-id');
+    },
   );
 
   test(
