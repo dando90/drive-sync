@@ -61,7 +61,13 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "experimentalJournalCreate") {
+                if (call.method == "privateDownloadDirectory") {
+                    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        result.success(File(cacheDir, "download-probe").absolutePath)
+                    } else {
+                        result.notImplemented()
+                    }
+                } else if (call.method == "experimentalJournalCreate") {
                     val token = call.argument<String>("token")
                     val pairId = call.argument<String>("pairId")
                     val path = call.argument<String>("path")

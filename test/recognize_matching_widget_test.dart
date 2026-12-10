@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/platform/platform_services.dart';
 import 'package:drivesync/ports/drive_auth.dart';
@@ -76,6 +78,106 @@ class PreviewVault extends Fake implements SecretVault {
 }
 
 void main() {
+  testWidgets(
+    'download probe verifies Drive bytes without writing to the pair',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({
+        'google_web_client_id': '123-client.apps.googleusercontent.com',
+      });
+      final network = PreviewNetwork();
+      addTearDown(network.events.close);
+      final history = PreviewHistory();
+      final guard = PreviewGuard();
+      final directory = Directory.systemTemp.createTempSync('drivesync-probe-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final bytes = utf8.encode('prova');
+      final metadata = {
+        'id': 'file-id',
+        'name': 'demo.txt',
+        'mimeType': 'text/plain',
+        'modifiedTime': '2025-01-01T00:00:00Z',
+        'size': '${bytes.length}',
+        'sha256Checksum': sha256.convert(bytes).toString(),
+        'parents': ['drive'],
+        'trashed': false,
+      };
+      var mediaRequests = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SyncPreviewPage(
+            pair: const FolderPair(
+              id: 'pair',
+              localTreeUri: 'content://tree/local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account',
+              direction: SyncDirection.cloudToLocal,
+            ),
+            defaultNetwork: NetworkPolicy.wifiOnly,
+            services: PlatformServices(
+              local: probe.TestFolders()..empty = true,
+              network: network,
+              auth: PreviewAuth(),
+              openHistory: () async => history,
+              runGuard: guard,
+              vault: PreviewVault(),
+              displayAwake: probe.TestDisplay(),
+              openDownloadProbeDirectory: () async => directory,
+            ),
+            driveClientFactory: () => MockClient((request) async {
+              expect(request.method, 'GET');
+              if (request.url.queryParameters['alt'] == 'media') {
+                mediaRequests++;
+                return http.Response.bytes(bytes, 200);
+              }
+              return http.Response(
+                jsonEncode(switch (request.url.path) {
+                  '/drive/v3/files/drive' => {
+                    'id': 'drive',
+                    'mimeType': 'application/vnd.google-apps.folder',
+                    'trashed': false,
+                  },
+                  '/drive/v3/files' => {
+                    'files': [metadata],
+                  },
+                  '/drive/v3/files/file-id' => metadata,
+                  _ => throw StateError('Richiesta inattesa'),
+                }),
+                200,
+              );
+            }),
+          ),
+        ),
+      );
+      network.events.add(NetworkKind.wifi);
+      await tester.pump();
+      await tester.tap(find.text('Accedi e calcola anteprima'));
+      await tester.pumpAndSettle();
+      final button = find.text('Prova download');
+      await tester.scrollUntilVisible(button, 100);
+      await tester.ensureVisible(button);
+      await tester.runAsync(() async {
+        await tester.tap(button);
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        do {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        } while (guard.busy && DateTime.now().isBefore(deadline));
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Download di prova verificato'),
+        findsOneWidget,
+      );
+      expect(history.entries, isEmpty);
+      expect(mediaRequests, 1);
+      expect(directory.listSync(), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final interruption in ['network', 'background']) {
     testWidgets(
       'interruption during matching does not save history: $interruption',

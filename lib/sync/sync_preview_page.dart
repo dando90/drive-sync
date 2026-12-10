@@ -8,16 +8,20 @@ import '../config/sync_settings.dart';
 import '../config/google_client_id.dart';
 import '../config/manual_run_repository.dart';
 import '../drive/drive_checksum_resolver.dart';
+import '../drive/drive_download.dart';
+import '../drive/drive_download_source_verifier.dart';
 import '../drive/drive_inventory.dart';
 import '../drive/drive_initial_baseline.dart';
 import '../drive/drive_id_reservations.dart';
 import '../drive/drive_lookup.dart';
+import '../drive/drive_recovery_inspector.dart';
 import '../drive/drive_folder_path.dart';
 import '../drive/drive_folder_creator.dart';
 import '../drive/new_file_upload.dart';
 import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
+import '../platform/private_download_stage.dart';
 import 'network_gate.dart';
 import 'policy_http_client.dart';
 import 'upload_batch.dart';
@@ -104,6 +108,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   PolicyHttpClient? _uploadClient;
   PolicyHttpClient? _previewClient;
   PolicyHttpClient? _baselineClient;
+  PolicyHttpClient? _downloadProbeClient;
   bool _foreground = true;
   SyncPreviewResult? _result;
   String? _error;
@@ -143,6 +148,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (_uploading) _interruptedByBackground = true;
       _uploadClient?.close();
       _baselineClient?.close();
+      _downloadProbeClient?.close();
     }
   }
 
@@ -153,9 +159,131 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     _uploadClient?.close();
     _previewClient?.close();
     _baselineClient?.close();
+    _downloadProbeClient?.close();
     unawaited(_services.displayAwake.setEnabled(false).catchError((_) {}));
     _gate.dispose();
     super.dispose();
+  }
+
+  static const _downloadProbeMaxBytes = 16 * 1024 * 1024;
+
+  Future<void> _probeDownload(PreviewItem item) async {
+    final openDirectory = _services.openDownloadProbeDirectory;
+    final source = item.newLocalFile;
+    final account = widget.pair.driveAccountId;
+    if (_busy ||
+        !_allowed ||
+        !_foreground ||
+        openDirectory == null ||
+        source == null ||
+        account == null ||
+        source.size > _downloadProbeMaxBytes) {
+      return;
+    }
+    bool permitted() =>
+        mounted && _foreground && _allowed && _signIn.accountId == account;
+    setState(() {
+      _busy = true;
+      _probeMessage = null;
+    });
+    try {
+      if (!permitted()) throw StateError('Trasferimento non consentito');
+      final lease = await _services.runGuard.tryAcquire(widget.pair.id);
+      if (lease == null) throw StateError('Operazione già in corso');
+      try {
+        if (!permitted()) throw StateError('Trasferimento non consentito');
+        final client = PolicyHttpClient(
+          widget.driveClientFactory?.call() ?? http.Client(),
+          _gate,
+          widget.defaultNetwork,
+          widget.pair.networkPolicy,
+        );
+        _downloadProbeClient = client;
+        final lookup = DriveLookup(
+          client: client,
+          headers: _signIn.headers,
+          networkPermitted: permitted,
+        );
+        final root = widget.pair.driveFolderId;
+        final separator = item.path.lastIndexOf('/');
+        final parent = await DriveFolderPath(lookup).resolveVerified(
+          rootId: root,
+          relativePath: separator < 0 ? '' : item.path.substring(0, separator),
+          networkPermitted: permitted,
+        );
+        if (parent == null) throw StateError('Cartella Drive non disponibile');
+        final verifier = DriveDownloadSourceVerifier(
+          inspector: DriveRecoveryInspector(
+            lookup: lookup,
+            checksum: DriveChecksumResolver(
+              client: client,
+              headers: _signIn.headers,
+            ),
+            permitted: permitted,
+          ),
+          currentAccountId: () => _signIn.accountId,
+          permitted: permitted,
+        );
+        Future<void> verify() => verifier.verify(
+          accountId: account,
+          root: root,
+          parentId: parent,
+          path: item.path,
+          fileId: source.fileId,
+          size: source.size,
+          version: source.version,
+        );
+        await verify();
+        final buffer = PrivateDownloadStage(
+          directory: await openDirectory(),
+          identity: DownloadStageIdentity(
+            pairId: widget.pair.id,
+            accountId: account,
+            remoteId: source.fileId,
+            fingerprint: source.version.fingerprint,
+            size: source.size,
+            destinationRoot: widget.pair.localTreeUri,
+            destinationPath: item.path,
+          ),
+        );
+        try {
+          await DriveDownload(
+            client: client,
+            headers: _signIn.headers,
+          ).downloadToBuffer(
+            fileId: source.fileId,
+            expectedSize: source.size,
+            sha256: source.version.fingerprint,
+            buffer: buffer,
+            networkPermitted: permitted,
+            verifyRemote: verify,
+          );
+        } on InvalidDownloadBuffer {
+          await buffer.discard();
+          rethrow;
+        }
+        await buffer.discard();
+      } finally {
+        _downloadProbeClient?.close();
+        _downloadProbeClient = null;
+        await lease.release();
+      }
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              'Download di prova verificato: ${item.path}. Nessun file salvato nella cartella della coppia.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              'Download di prova interrotto per ${item.path}. Controlla rete e account, poi riprova.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _uploadItems(List<PreviewItem> items) async {
@@ -978,6 +1106,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                             ? () => _uploadItems([item])
                             : null,
                         child: const Text('Carica / riprendi'),
+                      )
+                    : _services.openDownloadProbeDirectory != null &&
+                          item.newLocalFile != null &&
+                          item.newLocalFile!.size <= _downloadProbeMaxBytes
+                    ? TextButton(
+                        onPressed: _allowed && !_busy && _foreground
+                            ? () => _probeDownload(item)
+                            : null,
+                        child: const Text('Prova download'),
                       )
                     : null,
               ),

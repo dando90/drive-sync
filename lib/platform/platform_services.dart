@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 import '../ports/drive_auth.dart';
 import '../ports/display_awake.dart';
 import '../ports/local_folders.dart';
@@ -27,6 +30,7 @@ class PlatformServices {
     required this.runGuard,
     required this.vault,
     required this.displayAwake,
+    this.openDownloadProbeDirectory,
   });
   final LocalFolders local;
   final NetworkEvents network;
@@ -35,6 +39,7 @@ class PlatformServices {
   final SyncRunGuard runGuard;
   final SecretVault vault;
   final DisplayAwake displayAwake;
+  final Future<Directory> Function()? openDownloadProbeDirectory;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -46,6 +51,7 @@ class PlatformServices {
         runGuard: AndroidForegroundGuard(),
         vault: PlatformSecretVault(),
         displayAwake: AndroidDisplayAwake(),
+        openDownloadProbeDirectory: kDebugMode ? _downloadProbeDirectory : null,
       );
     }
     return PlatformServices(
@@ -58,6 +64,16 @@ class PlatformServices {
       vault: PlatformSecretVault(),
       displayAwake: _UnsupportedDisplayAwake(),
     );
+  }
+
+  static Future<Directory> _downloadProbeDirectory() async {
+    final path = await const MethodChannel(
+      'it.drivesync/folders',
+    ).invokeMethod<String>('privateDownloadDirectory');
+    if (path == null || path.isEmpty) {
+      throw StateError('Area temporanea non disponibile');
+    }
+    return Directory(path);
   }
 }
 
