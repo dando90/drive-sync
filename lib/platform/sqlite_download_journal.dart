@@ -234,6 +234,34 @@ class SqliteDownloadJournal {
     });
   }
 
+  /// Only the worker that just entered 'creating' may call this, and only
+  /// while it knows it has not invoked the provider. A resumed worker cannot
+  /// infer that from the missing claim alone.
+  Future<void> cancelBeforeCreationDispatch(DownloadPublication current) async {
+    _validate(current);
+    if (current.phase != 'creating') throw StateError('Creazione non pronta');
+    final changed = await database.rawUpdate(
+      '''
+      UPDATE download_publications SET phase = 'prepared'
+      WHERE pair_id = ? AND path = ? AND operation_id = ?
+        AND phase = 'creating' AND stage_key = ? AND root_id = ?
+        AND document_id IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM download_creation_attempts
+          WHERE operation_id = download_publications.operation_id
+        )
+    ''',
+      [
+        current.pairId,
+        current.path,
+        current.operationId,
+        current.stageKey,
+        current.rootId,
+      ],
+    );
+    if (changed != 1) throw StateError('Operazione download cambiata');
+  }
+
   /// Irrevocably reserve the single provider creation attempt. If the process
   /// stops after this commit, the result is uncertain and requires recovery;
   /// neither elapsed time nor an absent file authorizes an automatic retry.

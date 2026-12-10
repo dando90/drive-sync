@@ -64,11 +64,25 @@ class SqliteNewFilePublication {
         throw StateError('Esiste già un elemento locale con questo nome');
       }
       check();
+      final prepared = pending;
       await journal.advance(current: pending, nextPhase: 'creating');
-      pending = (await journal.load(pairId, path))!;
+      final creating = await journal.load(pairId, path);
+      if (creating == null ||
+          creating.phase != 'creating' ||
+          creating.operationId != prepared.operationId ||
+          creating.rootId != prepared.rootId ||
+          creating.stageKey != prepared.stageKey) {
+        throw StateError('Operazione download cambiata');
+      }
+      pending = creating;
+      try {
+        check();
+      } catch (_) {
+        await journal.cancelBeforeCreationDispatch(creating);
+        rethrow;
+      }
       // If the provider succeeds but its response is lost, the durable state
       // remains 'creating': no further create is attempted automatically.
-      check();
       final created = await destination.createNew(pending.rootId, pending.path);
       if (created.id.isEmpty ||
           created.root != pending.rootId ||

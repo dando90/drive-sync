@@ -67,12 +67,31 @@ class SimulatedDestination implements NewFileDestination {
   }
 }
 
+class PublicationJournal extends SqliteDownloadJournal {
+  PublicationJournal(super.database);
+  void Function()? afterCreating;
+
+  @override
+  Future<void> advance({
+    required DownloadPublication current,
+    required String nextPhase,
+    String? documentId,
+  }) async {
+    await super.advance(
+      current: current,
+      nextPhase: nextPhase,
+      documentId: documentId,
+    );
+    if (nextPhase == 'creating') afterCreating?.call();
+  }
+}
+
 void main() {
   sqfliteFfiInit();
   late Database db;
   late Directory dir;
   late File stage;
-  late SqliteDownloadJournal journal;
+  late PublicationJournal journal;
   late SimulatedDestination destination;
   late SqliteNewFilePublication publisher;
   late String digest;
@@ -81,7 +100,7 @@ void main() {
   setUp(() async {
     db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     await SqliteSyncHistory.createSchema(db);
-    journal = SqliteDownloadJournal(db);
+    journal = PublicationJournal(db);
     dir = await Directory.systemTemp.createTemp('publish-test-');
     stage = File('${dir.path}/stage');
     await stage.writeAsBytes([97, 98, 99]);
@@ -134,6 +153,23 @@ void main() {
     permitted: () => allowed,
     verifyRemote: () async {
       if (remoteChanged) throw StateError('remote changed');
+    },
+  );
+
+  test(
+    'can retry when permission is lost before dispatching creation',
+    () async {
+      journal.afterCreating = () => allowed = false;
+      await expectLater(publish(), throwsStateError);
+      expect(destination.createCalls, 0);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'prepared');
+
+      journal.afterCreating = null;
+      allowed = true;
+      await publish();
+      expect(destination.createCalls, 1);
+      expect(destination.bytes, [97, 98, 99]);
+      expect((await journal.load('pair', 'file.txt'))!.phase, 'published');
     },
   );
 

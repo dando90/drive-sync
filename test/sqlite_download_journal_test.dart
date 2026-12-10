@@ -91,6 +91,10 @@ void main() {
     await journal.advance(current: prepared(), nextPhase: 'creating');
     final creating = (await journal.load('pair', 'folder/file.txt'))!;
     await journal.claimCreation(creating);
+    await expectLater(
+      journal.cancelBeforeCreationDispatch(creating),
+      throwsStateError,
+    );
     await db.close();
     db = await databaseFactoryFfi.openDatabase(
       dbPath,
