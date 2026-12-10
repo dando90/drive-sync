@@ -14,13 +14,16 @@ class JournaledNewFileDownload {
   JournaledNewFileDownload({
     required this.guard,
     required this.journal,
-    required this.destination,
+    required this.destinationForLease,
     required this.downloader,
   });
 
   final SyncRunGuard guard;
   final SqliteDownloadJournal journal;
-  final NewFileDestination destination;
+
+  /// Bind platform-specific operations to the lease that protects this run.
+  /// The factory must not retain or use the lease after the run has finished.
+  final NewFileDestination Function(SyncRunLease lease) destinationForLease;
   final DriveDownload downloader;
 
   /// [verifyRemote] must verify account, full parent path, unique name, file
@@ -63,6 +66,8 @@ class JournaledNewFileDownload {
       throw StateError('Un’altra sincronizzazione è già attiva');
     }
     try {
+      check();
+      final destination = destinationForLease(lease);
       check();
       var pending = await journal.load(intent.pairId, intent.path);
       if (pending == null) {

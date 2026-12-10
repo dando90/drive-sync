@@ -89,7 +89,7 @@ void main() {
       JournaledNewFileDownload(
         guard: guard,
         journal: journal,
-        destination: destination,
+        destinationForLease: (_) => destination,
         downloader: DriveDownload(client: client, headers: () async => {}),
       ).run(
         intent: intent,
@@ -99,6 +99,42 @@ void main() {
         permitted: allowed ?? () => true,
         verifyRemote: verify ?? () async {},
       );
+
+  test(
+    'binds destination to the acquired lease and releases it on failure',
+    () async {
+      var called = false;
+      final operation = JournaledNewFileDownload(
+        guard: guard,
+        journal: journal,
+        destinationForLease: (lease) {
+          called = true;
+          expect(guard.held, isTrue);
+          throw StateError('destination unavailable');
+        },
+        downloader: DriveDownload(
+          client: MockClient(
+            (_) async => throw StateError('unexpected network request'),
+          ),
+          headers: () async => {},
+        ),
+      );
+      await expectLater(
+        operation.run(
+          intent: intent,
+          source: source,
+          currentAccountId: () => 'account',
+          buffer: buffer,
+          permitted: () => true,
+          verifyRemote: () async {},
+        ),
+        throwsStateError,
+      );
+      expect(called, isTrue);
+      expect(guard.held, isFalse);
+      expect(await journal.load('pair', 'file.txt'), isNull);
+    },
+  );
 
   test(
     'recovers interrupted download and append before recording history',
@@ -294,7 +330,7 @@ void main() {
       await JournaledNewFileDownload(
         guard: guard,
         journal: journal,
-        destination: destination,
+        destinationForLease: (_) => destination,
         downloader: DriveDownload(client: client, headers: headers),
       ).run(
         intent: intent,
