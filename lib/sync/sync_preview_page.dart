@@ -967,6 +967,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                           item.remoteExists &&
                           !item.newRemoteFile
                       ? 'File già presente su Drive: aggiornamento non ancora disponibile'
+                      : item.action == SyncAction.download &&
+                            item.newLocalFile == null
+                      ? 'Aggiornamento o ripristino sul telefono'
                       : _label(item.action),
                 ),
                 trailing: item.newRemoteFile

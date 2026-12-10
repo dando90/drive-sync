@@ -2,6 +2,10 @@ import '../drive/drive_inventory.dart';
 import 'storage.dart';
 import 'sync_planner.dart';
 
+/// Exact Drive file observed for a new-file download. The executor must
+/// revalidate these values and confirm local absence before publishing.
+typedef PreviewDownload = ({String fileId, int size, FileVersion version});
+
 class PreviewItem {
   const PreviewItem({
     required this.path,
@@ -9,12 +13,14 @@ class PreviewItem {
     this.newRemoteFile = false,
     this.remoteExists = false,
     this.localVersion,
+    this.newLocalFile,
   });
   final String path;
   final SyncAction action;
   final bool newRemoteFile;
   final bool remoteExists;
   final FileVersion? localVersion;
+  final PreviewDownload? newLocalFile;
 
   void verifyLocalVersion(FileVersion current) {
     if (localVersion == null ||
@@ -171,6 +177,7 @@ class SyncPreview {
           previous[path] == null &&
           direction != SyncDirection.cloudToLocal;
       final remoteFile = remoteEntries[path];
+      final remoteVersion = remote[path];
       final candidate =
           eligible &&
           (remoteFile == null ||
@@ -184,6 +191,18 @@ class SyncPreview {
             newRemoteFile: candidate,
             remoteExists: remoteFile != null,
             localVersion: candidate ? local[path] : null,
+            newLocalFile:
+                action == SyncAction.download &&
+                    previous[path] == null &&
+                    local[path] == null &&
+                    remoteFile != null &&
+                    remoteVersion != null
+                ? (
+                    fileId: remoteFile.id,
+                    size: remoteFile.size,
+                    version: remoteVersion,
+                  )
+                : null,
           ),
         );
       }

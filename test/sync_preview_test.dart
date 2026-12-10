@@ -21,6 +21,54 @@ class History implements SyncHistory {
 
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test('binds only untracked downloads to the verified Drive file', () async {
+    final remoteTime = DateTime.utc(2026);
+    final history = History()
+      ..values['folder/changed'] = PreviousVersions(
+        local: version,
+        cloud: version,
+      )
+      ..values['folder/missing'] = PreviousVersions(
+        local: version,
+        cloud: version,
+      );
+    final preview = SyncPreview(
+      localScan: () async => LocalSnapshot(
+        files: [StoredFile(path: 'folder/changed', version: version)],
+      ),
+      driveScan: () async => DriveInventoryResult(
+        files: [
+          for (final name in ['new', 'changed', 'missing'])
+            DriveBinaryFile(
+              id: 'id-$name',
+              path: 'folder/$name',
+              modifiedAt: remoteTime,
+              size: 23,
+              sha256: null,
+            ),
+        ],
+        directories: const ['folder'],
+        unsupported: const [],
+      ),
+      checksum: (_, _) async => 'b' * 64,
+      history: history,
+    );
+    final result = await preview.inspect(
+      pairId: '1',
+      direction: SyncDirection.cloudToLocal,
+      networkPermitted: () => true,
+    );
+    final items = {for (final item in result.items) item.path: item};
+    final source = items['folder/new']!.newLocalFile!;
+    expect(source.fileId, 'id-new');
+    expect(source.size, 23);
+    expect(source.version.modifiedAt, remoteTime);
+    expect(source.version.fingerprint, 'b' * 64);
+    expect(items['folder/changed']!.action, SyncAction.download);
+    expect(items['folder/changed']!.newLocalFile, isNull);
+    expect(items['folder/missing']?.newLocalFile, isNull);
+    expect(history.saved, isFalse);
+  });
   test('offers a first upload for a bidirectional root file', () async {
     final preview = SyncPreview(
       localScan: () async => LocalSnapshot(
