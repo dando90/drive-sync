@@ -32,6 +32,20 @@ void main() {
       ),
       throwsStateError,
     );
+    var creationCalled = false;
+    await expectLater(
+      resolver.ensureVerified(
+        rootId: 'root-id',
+        relativePath: 'a',
+        networkPermitted: () => true,
+        ensureFolder: (_, __) async {
+          creationCalled = true;
+          return 'id';
+        },
+      ),
+      throwsStateError,
+    );
+    expect(creationCalled, isFalse);
     status = 200;
     await expectLater(
       resolver.resolveVerified(
@@ -66,6 +80,63 @@ void main() {
       'real-root',
     );
   });
+  test(
+    'directory creation is not reported successful if selected root disappears',
+    () async {
+      var created = false;
+      final client = MockClient((request) async {
+        if (request.url.path == '/drive/v3/files/root-id') {
+          return http.Response(
+            jsonEncode({'id': 'root-id', 'mimeType': mime, 'trashed': created}),
+            200,
+          );
+        }
+        if (request.url.path == '/drive/v3/files') {
+          return http.Response(
+            jsonEncode({
+              'files': [
+                {'id': 'id-a', 'name': 'a', 'mimeType': mime},
+              ],
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/drive/v3/files/id-a') {
+          return http.Response(
+            jsonEncode({
+              'id': 'id-a',
+              'name': 'a',
+              'mimeType': mime,
+              'parents': ['root-id'],
+              'trashed': false,
+            }),
+            200,
+          );
+        }
+        throw StateError('unexpected request');
+      });
+      final resolver = DriveFolderPath(
+        DriveLookup(
+          client: client,
+          headers: () async => {},
+          networkPermitted: () => true,
+        ),
+      );
+      await expectLater(
+        resolver.ensureVerified(
+          rootId: 'root-id',
+          relativePath: 'a',
+          networkPermitted: () => true,
+          ensureFolder: (_, __) async {
+            created = true;
+            return 'id-a';
+          },
+        ),
+        throwsFormatException,
+      );
+      expect(created, isTrue);
+    },
+  );
   test('resolves and checks every existing component', () async {
     var calls = 0;
     final client = MockClient((request) async {

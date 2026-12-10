@@ -27,6 +27,35 @@ class DriveFolderPath {
     );
   }
 
+  /// Verify the selected root before creation and re-check the complete path
+  /// afterwards. A failure can still mean that a folder was created on Drive.
+  Future<String> ensureVerified({
+    required String rootId,
+    required String relativePath,
+    required bool Function() networkPermitted,
+    required Future<String> Function(String parentId, String name) ensureFolder,
+  }) async {
+    final root = await resolveVerified(
+      rootId: rootId,
+      relativePath: '',
+      networkPermitted: networkPermitted,
+    );
+    if (root == null) throw StateError('Cartella Drive non disponibile');
+    final created = await ensure(
+      rootId: root,
+      relativePath: relativePath,
+      networkPermitted: networkPermitted,
+      ensureFolder: ensureFolder,
+    );
+    final checked = await resolveVerified(
+      rootId: rootId,
+      relativePath: '',
+      networkPermitted: networkPermitted,
+    );
+    if (checked != root) throw StateError('Cartella Drive cambiata');
+    return created;
+  }
+
   Future<String> ensure({
     required String rootId,
     required String relativePath,

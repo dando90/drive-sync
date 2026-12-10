@@ -466,7 +466,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           permitted: permitted,
           scan: () => _services.local.scan(widget.pair.localTreeUri),
           create: (folderPath) async {
-            await resolver.ensure(
+            await resolver.ensureVerified(
               rootId: widget.pair.driveFolderId,
               relativePath: folderPath,
               networkPermitted: permitted,
