@@ -3,6 +3,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('explains unavailable Drive folder and preserves uncertain results', () {
+    final errors = [
+      StateError('Cartella Drive non disponibile (HTTP 404)'),
+      const FormatException('Cartella Drive non verificabile'),
+      StateError('Percorso della cartella Drive cambiato'),
+    ];
+    for (final error in errors) {
+      expect(uploadErrorMessage(error), contains('cartella Drive selezionata'));
+      expect(
+        uploadErrorMessage(error),
+        contains('potrebbe essere già stato caricato'),
+      );
+      expect(
+        directoryErrorMessage(error),
+        contains('potrebbe essere già stata creata'),
+      );
+      expect(
+        previewErrorMessage(error),
+        contains('cartella Drive selezionata'),
+      );
+    }
+  });
   test('explains missing permission without leaking provider details', () {
     final text = localErrorMessage(
       PlatformException(

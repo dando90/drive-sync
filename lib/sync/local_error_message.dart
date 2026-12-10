@@ -1,5 +1,15 @@
 import 'package:flutter/services.dart';
 
+bool _driveFolderUnavailable(Object error) =>
+    (error is FormatException &&
+        error.message == 'Cartella Drive non verificabile') ||
+    (error is StateError &&
+        (error.message == 'Cartella Drive non disponibile' ||
+            error.message == 'Cartella Drive cambiata' ||
+            error.message == 'Percorso Drive cambiato' ||
+            error.message == 'Percorso della cartella Drive cambiato' ||
+            error.message.startsWith('Cartella Drive non disponibile (HTTP ')));
+
 /// Presents storage access failures without exposing provider URIs or claiming
 /// whether the directory was deleted or its permission was revoked.
 String? localErrorMessage(Object error) {
@@ -17,6 +27,9 @@ String? localErrorMessage(Object error) {
 String uploadErrorMessage(Object error) {
   final local = localErrorMessage(error);
   if (local != null) return local;
+  if (_driveFolderUnavailable(error)) {
+    return 'Impossibile verificare la cartella Drive selezionata. Controlla che esista e sia accessibile, poi ricalcola l’anteprima. Il file potrebbe essere già stato caricato.';
+  }
   if (error is StateError) {
     final message = error.message;
     if (message == 'Rete o account non consentiti' ||
@@ -49,6 +62,9 @@ String uploadErrorMessage(Object error) {
 String previewErrorMessage(Object error) {
   final local = localErrorMessage(error);
   if (local != null) return local;
+  if (_driveFolderUnavailable(error)) {
+    return 'Impossibile verificare la cartella Drive selezionata. Controlla che esista e sia accessibile, poi riprova.';
+  }
   if (error is StateError) {
     if (error.message == 'Rete non consentita') {
       return 'Rete non consentita. Controlla la connessione e le impostazioni di rete.';
@@ -65,6 +81,9 @@ String previewErrorMessage(Object error) {
 String directoryErrorMessage(Object error) {
   final local = localErrorMessage(error);
   if (local != null) return local;
+  if (_driveFolderUnavailable(error)) {
+    return 'Impossibile verificare la cartella Drive selezionata. Controlla che esista e sia accessibile, poi ricalcola l’anteprima. Una cartella potrebbe essere già stata creata.';
+  }
   if (error is StateError &&
       (error.message == 'Rete o account non consentiti' ||
           error.message == 'Account Google non corrispondente alla coppia')) {
