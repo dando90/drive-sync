@@ -89,6 +89,32 @@ class AndroidRunLease implements SyncRunLease {
     );
   }
 
+  /// Experimental block loop. On interruption the caller must inspect the
+  /// durable intent and destination again; the last call may have written
+  /// bytes even when no response was returned. Not wired to real downloads.
+  Future<void> appendAllExperimental({
+    required String path,
+    required String operationId,
+    required int offset,
+    required int expectedSize,
+    required bool Function() permitted,
+  }) async {
+    if (offset < 0 || expectedSize < offset) {
+      throw const FormatException('Posizione download non valida');
+    }
+    var position = offset;
+    do {
+      if (!permitted()) throw StateError('Trasferimento non consentito');
+      position = await appendExperimental(
+        path: path,
+        operationId: operationId,
+        offset: position,
+        expectedSize: expectedSize,
+      );
+      if (!permitted()) throw StateError('Trasferimento non consentito');
+    } while (position < expectedSize);
+  }
+
   @override
   Future<void> release() async {
     if (_released) return;

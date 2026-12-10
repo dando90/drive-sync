@@ -6,6 +6,89 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('experimental block loop stops after the permission changes', () async {
+    const guardChannel = MethodChannel('test/guard-block-loop');
+    const appendChannel = MethodChannel('test/append-block-loop');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(guardChannel, null);
+      messenger.setMockMethodCallHandler(appendChannel, null);
+    });
+    messenger.setMockMethodCallHandler(
+      guardChannel,
+      (call) async => call.method == 'acquire' ? 'token' : true,
+    );
+    var allowed = true;
+    final offsets = <int>[];
+    messenger.setMockMethodCallHandler(appendChannel, (call) async {
+      offsets.add(call.arguments['offset'] as int);
+      allowed = false;
+      return 262144;
+    });
+    final lease = (await AndroidForegroundGuard(
+      channel: guardChannel,
+      experimentalAppend: AndroidExperimentalJournalAppend(
+        channel: appendChannel,
+      ),
+    ).tryAcquire('pair'))!;
+    await expectLater(
+      lease.appendAllExperimental(
+        path: 'file',
+        operationId: 'a' * 32,
+        offset: 0,
+        expectedSize: 300000,
+        permitted: () => allowed,
+      ),
+      throwsStateError,
+    );
+    expect(offsets, [0]);
+    await lease.release();
+  });
+
+  test('experimental block loop advances and verifies an empty file', () async {
+    const guardChannel = MethodChannel('test/guard-loop-success');
+    const appendChannel = MethodChannel('test/append-loop-success');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(guardChannel, null);
+      messenger.setMockMethodCallHandler(appendChannel, null);
+    });
+    messenger.setMockMethodCallHandler(
+      guardChannel,
+      (call) async => call.method == 'acquire' ? 'token' : true,
+    );
+    final offsets = <int>[];
+    messenger.setMockMethodCallHandler(appendChannel, (call) async {
+      final offset = call.arguments['offset'] as int;
+      final size = call.arguments['expectedSize'] as int;
+      offsets.add(offset);
+      return (offset + 262144).clamp(0, size);
+    });
+    final lease = (await AndroidForegroundGuard(
+      channel: guardChannel,
+      experimentalAppend: AndroidExperimentalJournalAppend(
+        channel: appendChannel,
+      ),
+    ).tryAcquire('pair'))!;
+    await lease.appendAllExperimental(
+      path: 'file',
+      operationId: 'a' * 32,
+      offset: 0,
+      expectedSize: 300000,
+      permitted: () => true,
+    );
+    await lease.appendAllExperimental(
+      path: 'empty',
+      operationId: 'b' * 32,
+      offset: 0,
+      expectedSize: 0,
+      permitted: () => true,
+    );
+    expect(offsets, [0, 262144, 0]);
+    await lease.release();
+  });
   test('only one foreground operation holds the process guard', () async {
     const channel = MethodChannel('test/guard');
     String? owner;
