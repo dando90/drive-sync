@@ -7,6 +7,65 @@ import 'package:http/testing.dart';
 
 void main() {
   const mime = 'application/vnd.google-apps.folder';
+  test('verified root refuses a missing or trashed selected folder', () async {
+    var status = 404;
+    final client = MockClient((request) async {
+      expect(request.url.path, '/drive/v3/files/root-id');
+      if (status == 404) return http.Response('', 404);
+      return http.Response(
+        jsonEncode({'id': 'root-id', 'mimeType': mime, 'trashed': true}),
+        200,
+      );
+    });
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    await expectLater(
+      resolver.resolveVerified(
+        rootId: 'root-id',
+        relativePath: '',
+        networkPermitted: () => true,
+      ),
+      throwsStateError,
+    );
+    status = 200;
+    await expectLater(
+      resolver.resolveVerified(
+        rootId: 'root-id',
+        relativePath: '',
+        networkPermitted: () => true,
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('verified root resolves the account root alias', () async {
+    final client = MockClient(
+      (request) async => http.Response(
+        jsonEncode({'id': 'real-root', 'mimeType': mime, 'trashed': false}),
+        200,
+      ),
+    );
+    final resolver = DriveFolderPath(
+      DriveLookup(
+        client: client,
+        headers: () async => {},
+        networkPermitted: () => true,
+      ),
+    );
+    expect(
+      await resolver.resolveVerified(
+        rootId: 'root',
+        relativePath: '',
+        networkPermitted: () => true,
+      ),
+      'real-root',
+    );
+  });
   test('resolves and checks every existing component', () async {
     var calls = 0;
     final client = MockClient((request) async {

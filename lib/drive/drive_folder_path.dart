@@ -1,11 +1,31 @@
 import 'drive_folder_creator.dart';
 import 'drive_lookup.dart';
+import 'drive_folder_verifier.dart';
 
 /// Resolves an existing folder chain without creating or modifying anything.
 /// Returns null when a component is absent; ambiguous names are errors.
 class DriveFolderPath {
   DriveFolderPath(this.lookup);
   final DriveLookup lookup;
+
+  /// Confirms the configured root is still a live folder before resolving the
+  /// path. A children listing alone cannot prove that the root is accessible.
+  Future<String?> resolveVerified({
+    required String rootId,
+    required String relativePath,
+    required bool Function() networkPermitted,
+  }) async {
+    final root = await DriveFolderVerifier(
+      client: lookup.client,
+      headers: lookup.headers,
+      permitted: networkPermitted,
+    ).verify(rootId);
+    return resolve(
+      rootId: root,
+      relativePath: relativePath,
+      networkPermitted: networkPermitted,
+    );
+  }
 
   Future<String> ensure({
     required String rootId,

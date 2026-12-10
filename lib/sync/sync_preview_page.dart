@@ -313,6 +313,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final pathResolver = DriveFolderPath(lookup);
       final parts = item.path.split('/');
       final parentPath = parts.take(parts.length - 1).join('/');
+      final verifiedRoot = await pathResolver.resolveVerified(
+        rootId: widget.pair.driveFolderId,
+        relativePath: '',
+        networkPermitted: permitted,
+      );
+      if (verifiedRoot == null) {
+        throw StateError('Cartella Drive non disponibile');
+      }
       final creator = DriveFolderCreator(
         client: client,
         headers: _signIn.headers,
@@ -321,7 +329,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         guard: _services.runGuard,
       );
       final parent = await pathResolver.ensure(
-        rootId: widget.pair.driveFolderId,
+        rootId: verifiedRoot,
         relativePath: parentPath,
         networkPermitted: permitted,
         ensureFolder: (parentId, name) => creator.ensureFolder(
@@ -373,15 +381,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                   item.path,
                 );
         },
-        verifyParent: parentPath.isEmpty
-            ? null
-            : () async =>
-                  await pathResolver.resolve(
-                    rootId: widget.pair.driveFolderId,
-                    relativePath: parentPath,
-                    networkPermitted: permitted,
-                  ) ==
-                  parent,
+        verifyParent: () async =>
+            await pathResolver.resolveVerified(
+              rootId: widget.pair.driveFolderId,
+              relativePath: parentPath,
+              networkPermitted: permitted,
+            ) ==
+            parent,
       );
       return result.cleanupPending;
     } finally {
