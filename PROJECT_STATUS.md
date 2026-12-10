@@ -72,6 +72,8 @@ Preparato sul blocco Android un ciclo sperimentale di scrittura a blocchi, con c
 
 La scrittura nativa sperimentale ricontrolla identità e dimensione del descrittore prima di ogni scrittura parziale e al termine del blocco, per fermarsi se rileva cambiamenti concorrenti. Compilazione Kotlin Android riuscita; non sono stati eseguiti test di concorrenza sul provider o sul Pixel. I controlli non sono atomici con la scrittura e non impediscono a un'altra app di intervenire fra le chiamate: il download reale rimane disattivato.
 
+La verifica della documentazione Android e di una revisione AOSP ha chiarito che la creazione SAF generale non dichiara una garanzia di nome esatto esclusivo; il provider AOSP esaminato può scegliere un nome diverso. I riferimenti e i limiti dell'evidenza sono in [sviluppo e test](docs/DEVELOPMENT.md). Non è una verifica del provider sul Pixel e non risolve la concorrenza durante la scrittura.
+
 Rafforzato l'ispettore Android in sola lettura per il recupero dei download già pubblicati: ricontrolla il percorso SAF e l'URI registrato, rifiutando assenza, identità diversa o errore di accesso. Analisi e 23 test mirati passati con canali e provider simulati; il componente non è ancora collegato all'app né verificato sul Pixel e il controllo non impedisce modifiche successive.
 
 Aggiornato un test esistente al nuovo metodo di ispezione; la prima esecuzione dell'integrazione aveva rilevato l'aspettativa obsoleta. Il test di recupero con SQLite e adattatori simulati verifica anche che un URI locale diverso conservi l'operazione e non registri storico, prima di completare con l'identità attesa. Suite completa Flutter di 315 test passata; integrazione aggiornata ripetuta separatamente. La verifica reale sul Pixel resta necessaria.
