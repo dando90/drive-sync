@@ -12,7 +12,8 @@ import java.io.File
 class SafJournalAppend(private val context: Context,
                        private val databaseFile: File = context.getDatabasePath("drivesync_history.sqlite")) {
     private data class Pending(val root: String, val document: String,
-                               val stageKey: String, val hash: String, val size: Long)
+                               val stageKey: String, val hash: String, val size: Long,
+                               val device: Long, val inode: Long)
 
     fun append(token: String, pairId: String, path: String, operationId: String,
                offset: Long, expectedSize: Long, cancelled: () -> Boolean = { false }): Long {
@@ -31,7 +32,7 @@ class SafJournalAppend(private val context: Context,
                 "${before.stageKey}.partial")
             check(stage.length() == before.size) { "Sorgente temporanea non valida" }
             val next = SafExperimentalAppendChunk(context).append(
-                tree, path, before.document, stage, before.hash, offset, cancelled)
+                tree, path, before.document, stage, before.hash, offset, before.device, before.inode, cancelled)
             check(next <= expectedSize && (offset == expectedSize || next > offset)) {
                 "Avanzamento non valido"
             }
@@ -52,15 +53,17 @@ class SafJournalAppend(private val context: Context,
         check(file.isFile) { "Registro non disponibile" }
         return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("""
-                SELECT p.root_id, p.document_id, p.stage_key, s.fingerprint, s.size
+                SELECT p.root_id, p.document_id, p.stage_key, s.fingerprint, s.size, a.device, a.inode
                 FROM download_publications p
                 JOIN download_publication_sources s ON s.operation_id = p.operation_id
+                JOIN download_creation_attempts a ON a.operation_id = p.operation_id
+                    AND a.document_uri = p.document_id
                 WHERE p.pair_id = ? AND p.path = ? AND p.operation_id = ? AND p.phase = 'created'
             """.trimIndent(), arrayOf(pairId, path, operationId)).use { rows ->
                 check(rows.moveToFirst() && (0..3).all { rows.getType(it) == Cursor.FIELD_TYPE_STRING } &&
-                    rows.getType(4) == Cursor.FIELD_TYPE_INTEGER) { "Operazione non disponibile" }
+                    (4..6).all { rows.getType(it) == Cursor.FIELD_TYPE_INTEGER }) { "Operazione non disponibile" }
                 val value = Pending(rows.getString(0), rows.getString(1), rows.getString(2),
-                    rows.getString(3), rows.getLong(4))
+                    rows.getString(3), rows.getLong(4), rows.getLong(5), rows.getLong(6))
                 check(!rows.moveToNext() && value.root.isNotEmpty() && value.document.isNotEmpty() &&
                     value.stageKey.matches(Regex("^[a-f0-9]{64}$")) &&
                     value.hash.matches(Regex("^[a-f0-9]{64}$")) && value.size >= 0) {

@@ -1,10 +1,13 @@
 package it.drivesync.drivesync
 
 import android.content.Context
+import android.content.ContentValues
 import android.content.pm.ApplicationInfo
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.security.MessageDigest
 
@@ -49,6 +52,23 @@ class SafJournalCreate(private val context: Context,
             // phase 'creating' and must not automatically call create again.
             val created = SafExperimentalCreate(context).create(tree, path)
             check(load(pairId, path, operationId) == before) { "Registro modificato" }
+            val uri = created["uri"] as String
+            val identity = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use {
+                Os.fstat(it.fileDescriptor)
+            } ?: error("Documento creato non verificabile")
+            check(OsConstants.S_ISREG(identity.st_mode) && identity.st_size == 0L) {
+                "Documento creato non verificabile"
+            }
+            SQLiteDatabase.openDatabase(databaseFile.canonicalPath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                val values = ContentValues().apply {
+                    put("document_uri", uri)
+                    put("device", identity.st_dev)
+                    put("inode", identity.st_ino)
+                }
+                check(db.update("download_creation_attempts", values,
+                    "operation_id = ? AND document_uri IS NULL AND device IS NULL AND inode IS NULL",
+                    arrayOf(operationId)) == 1) { "Identità locale non registrata" }
+            }
             created + mapOf("rootUri" to before.root)
         }
     }

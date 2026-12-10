@@ -15,7 +15,7 @@ class SqliteSyncHistory implements HistoryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 5,
+      version: 6,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -30,12 +30,13 @@ class SqliteSyncHistory implements HistoryStore {
     await createDownloadJournalSchema(database);
     await createDownloadSourceSchema(database);
     await createDownloadCreationAttemptSchema(database);
+    await addDownloadCreationIdentity(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 5,
+    int newVersion = 6,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -52,6 +53,9 @@ class SqliteSyncHistory implements HistoryStore {
         INSERT INTO download_creation_attempts (operation_id)
         SELECT operation_id FROM download_publications WHERE phase = 'creating'
       ''');
+    }
+    if (oldVersion < 6 && newVersion >= 6) {
+      await addDownloadCreationIdentity(database);
     }
   }
 
@@ -118,6 +122,20 @@ class SqliteSyncHistory implements HistoryStore {
       operation_id TEXT PRIMARY KEY NOT NULL
     )
   ''');
+
+  static Future<void> addDownloadCreationIdentity(
+    DatabaseExecutor database,
+  ) async {
+    await database.execute(
+      'ALTER TABLE download_creation_attempts ADD COLUMN document_uri TEXT',
+    );
+    await database.execute(
+      'ALTER TABLE download_creation_attempts ADD COLUMN device INTEGER',
+    );
+    await database.execute(
+      'ALTER TABLE download_creation_attempts ADD COLUMN inode INTEGER',
+    );
+  }
 
   @override
   Future<Map<String, PreviousVersions>> load(String pairId) async {

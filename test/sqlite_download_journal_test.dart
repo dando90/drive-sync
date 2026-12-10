@@ -223,6 +223,25 @@ void main() {
         'existing',
       );
       await old.close();
+      old = await databaseFactoryFfi.openDatabase(
+        oldPath,
+        options: OpenDatabaseOptions(
+          version: 6,
+          singleInstance: false,
+          onUpgrade: (db, from, to) =>
+              SqliteSyncHistory.upgradeSchema(db, from, to),
+        ),
+      );
+      final attempt = (await old.query('download_creation_attempts')).single;
+      expect(attempt['operation_id'], creating.operationId);
+      expect(attempt.keys, containsAll(['document_uri', 'device', 'inode']));
+      expect(attempt.values.whereType<int>(), isEmpty);
+      expect(attempt['document_uri'], isNull);
+      await expectLater(
+        SqliteDownloadJournal(old).claimCreation(creating),
+        throwsA(isA<DatabaseException>()),
+      );
+      await old.close();
     },
   );
 

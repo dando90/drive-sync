@@ -50,7 +50,7 @@ class SafAppendWriteProbe(private val context: Context) {
             SQLiteDatabase.openOrCreateDatabase(testDatabase, null).use { db ->
                 db.execSQL("CREATE TABLE download_publications (pair_id TEXT, path TEXT, operation_id TEXT, root_id TEXT, document_id TEXT, stage_key TEXT, phase TEXT)")
                 db.execSQL("CREATE TABLE download_publication_sources (operation_id TEXT, fingerprint TEXT, size INTEGER)")
-                db.execSQL("CREATE TABLE download_creation_attempts (operation_id TEXT PRIMARY KEY NOT NULL)")
+                db.execSQL("CREATE TABLE download_creation_attempts (operation_id TEXT PRIMARY KEY NOT NULL, document_uri TEXT, device INTEGER, inode INTEGER)")
                 db.execSQL("INSERT INTO download_publications VALUES (?, ?, ?, ?, ?, ?, ?)",
                     arrayOf(pairId, name, operationId, tree.toString(), null, token, "creating"))
                 db.execSQL("INSERT INTO download_publication_sources VALUES (?, ?, ?)",
@@ -81,6 +81,24 @@ class SafAppendWriteProbe(private val context: Context) {
             }
             check(rejectedLease && scanner.scan(tree, name).single() == initial) {
                 "Il controllo del blocco non è riuscito"
+            }
+            fun invertRecordedInode() {
+                SQLiteDatabase.openDatabase(testDatabase.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                    db.execSQL("UPDATE download_creation_attempts SET inode = ~inode WHERE operation_id = ?",
+                        arrayOf(operationId))
+                }
+            }
+            invertRecordedInode()
+            val rejectedIdentity = try {
+                writer.append(leaseToken, pairId, name, operationId, 0, payload.size.toLong())
+                false
+            } catch (error: IllegalStateException) {
+                error.message == "Identità del documento locale cambiata"
+            } finally {
+                invertRecordedInode()
+            }
+            check(rejectedIdentity && scanner.scan(tree, name).single() == initial) {
+                "Il controllo dell'identità locale non è riuscito"
             }
             val first = writer.append(leaseToken, pairId, name, operationId, 0, payload.size.toLong())
             check(first == AppendPrefix.CHUNK_SIZE.toLong())

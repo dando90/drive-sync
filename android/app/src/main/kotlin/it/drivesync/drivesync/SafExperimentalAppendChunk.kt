@@ -19,7 +19,8 @@ import java.security.MessageDigest
  */
 class SafExperimentalAppendChunk(private val context: Context) {
     fun append(tree: Uri, path: String, expectedUri: String, source: File,
-               expectedHash: String, offset: Long, cancelled: () -> Boolean = { false }): Long {
+               expectedHash: String, offset: Long, device: Long, inode: Long,
+               cancelled: () -> Boolean = { false }): Long {
         fun checkCancelled() { check(!cancelled()) { "Operazione interrotta" } }
         checkCancelled()
         SafExperimentalAccess.requireAllowed(context, tree)
@@ -45,7 +46,10 @@ class SafExperimentalAppendChunk(private val context: Context) {
         FileInputStream(file).use { input ->
             context.contentResolver.openFileDescriptor(uri, "r")?.use { read ->
                 val original = Os.fstat(read.fileDescriptor)
-                check(OsConstants.S_ISREG(original.st_mode) && original.st_size == offset)
+                check(OsConstants.S_ISREG(original.st_mode) && original.st_size == offset &&
+                    original.st_dev == device && original.st_ino == inode) {
+                    "Identità del documento locale cambiata"
+                }
                 FileInputStream(Os.dup(read.fileDescriptor)).use { target ->
                     val prepared = AppendPrefix.prepare(input, target, offset, beforeSource.first) { cancelled() }
                     val chunk = prepared.chunk
@@ -95,6 +99,13 @@ class SafExperimentalAppendChunk(private val context: Context) {
         val next = offset + chunkSize
         check(after["uri"] == expectedUri && after["size"] == next &&
             prefixHash != null && after["sha256"] == hex(prefixHash!!)) { "Scrittura non verificata" }
+        val finalIdentity = context.contentResolver.openFileDescriptor(uri, "r")?.use {
+            Os.fstat(it.fileDescriptor)
+        } ?: error("Lettura non disponibile")
+        check(OsConstants.S_ISREG(finalIdentity.st_mode) && finalIdentity.st_size == next &&
+            finalIdentity.st_dev == device && finalIdentity.st_ino == inode) {
+            "Identità del documento locale cambiata"
+        }
         return next
     }
 
