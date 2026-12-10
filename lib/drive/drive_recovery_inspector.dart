@@ -51,6 +51,14 @@ class DriveRecoveryInspector {
       name: parts.last,
     );
     final digest = await checksum.resolve(file, networkPermitted: permitted);
+    final finalParent = await DriveFolderPath(lookup).resolveVerified(
+      rootId: root,
+      relativePath: parts.take(parts.length - 1).join('/'),
+      networkPermitted: permitted,
+    );
+    if (finalParent != parent) {
+      throw StateError('Percorso Drive cambiato durante la verifica');
+    }
     return RecoveredFile(
       id: file.id,
       size: file.size,

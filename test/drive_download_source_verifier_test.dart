@@ -9,6 +9,46 @@ import 'package:http/testing.dart';
 import 'new_file_upload_test.dart' show Remote, version;
 
 void main() {
+  test('rejects a root folder removed while checking the file', () async {
+    final remote = Remote()..uploaded = true;
+    final client = MockClient((request) async {
+      final forwarded = http.Request(request.method, request.url)
+        ..headers.addAll(request.headers);
+      final response = await http.Response.fromStream(
+        await remote.client.send(forwarded),
+      );
+      if (request.url.path == '/drive/v3/files/file-id') {
+        remote.removeParentAfterUpload = true;
+      }
+      return response;
+    });
+    Future<Map<String, String>> headers() async => {};
+    final verifier = DriveDownloadSourceVerifier(
+      inspector: DriveRecoveryInspector(
+        lookup: DriveLookup(
+          client: client,
+          headers: headers,
+          networkPermitted: () => true,
+        ),
+        checksum: DriveChecksumResolver(client: client, headers: headers),
+        permitted: () => true,
+      ),
+      currentAccountId: () => 'account',
+      permitted: () => true,
+    );
+    await expectLater(
+      verifier.verify(
+        accountId: 'account',
+        root: 'parent',
+        parentId: 'parent',
+        path: 'file.txt',
+        fileId: 'file-id',
+        size: 3,
+        version: version,
+      ),
+      throwsFormatException,
+    );
+  });
   test(
     'checks the account, parent, unique name and expected file version',
     () async {
