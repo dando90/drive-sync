@@ -62,9 +62,24 @@ class SafExperimentalAppendChunk(private val context: Context) {
                             var written = 0
                             while (written < chunk.size) {
                                 checkCancelled()
+                                // Detect changes between partial writes before
+                                // adding further bytes. This check is not atomic
+                                // with Os.write and does not exclude other apps.
+                                val current = Os.fstat(output.fileDescriptor)
+                                check(current.st_dev == original.st_dev &&
+                                    current.st_ino == original.st_ino &&
+                                    current.st_size == offset + written) {
+                                    "Documento locale modificato"
+                                }
                                 val n = Os.write(output.fileDescriptor, chunk, written, chunk.size - written)
                                 check(n > 0) { "Scrittura interrotta" }
                                 written += n
+                            }
+                            val completed = Os.fstat(output.fileDescriptor)
+                            check(completed.st_dev == original.st_dev &&
+                                completed.st_ino == original.st_ino &&
+                                completed.st_size == offset + written) {
+                                "Documento locale modificato"
                             }
                             Os.fsync(output.fileDescriptor)
                         } ?: error("Scrittura non disponibile")
