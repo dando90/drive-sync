@@ -114,6 +114,25 @@ void main() {
         ),
         findsOneWidget,
       );
+      await runs.save(
+        'pair',
+        ManualRunSummary(
+          kind: ManualRunKind.downloadFiles,
+          state: ManualRunState.interrupted,
+          startedAt: DateTime.utc(2025),
+          finishedAt: DateTime.utc(2025),
+          total: 3,
+          completed: 1,
+          issue: ManualRunIssue.other,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Ultimo download sperimentale: interrotto (1/3 file)',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Rimuovi coppia'));
       await tester.pumpAndSettle();
       expect(await runs.load('pair'), isNull);

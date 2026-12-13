@@ -225,7 +225,19 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     PolicyHttpClient? client;
     var completed = 0;
     var currentPath = items.first.path;
+    final startedAt = DateTime.now().toUtc();
+    var state = ManualRunState.interrupted;
+    var issue = ManualRunIssue.other;
     try {
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.downloadFiles,
+          state: ManualRunState.inProgress,
+          startedAt: startedAt,
+          total: items.length,
+          completed: 0,
+        ),
+      );
       if (!permitted()) throw StateError('Trasferimento non consentito');
       await _services.displayAwake.setEnabled(true);
       client = PolicyHttpClient(
@@ -267,6 +279,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           });
         }
       }
+      state = ManualRunState.completed;
       if (mounted) {
         setState(() {
           _baselineMessage = items.length == 1
@@ -274,7 +287,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               : 'Download sperimentali verificati: $completed. Calcola di nuovo l’anteprima.';
         });
       }
-    } catch (_) {
+    } catch (error) {
+      issue = manualRunIssueFor(
+        error,
+        interruptedByBackground: !_foreground,
+        allowed: _allowed,
+        foreground: _foreground,
+      );
       if (mounted) {
         setState(
           () => _error =
@@ -289,6 +308,17 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       } catch (_) {
         /* best effort */
       }
+      await _saveManualRun(
+        ManualRunSummary(
+          kind: ManualRunKind.downloadFiles,
+          state: state,
+          startedAt: startedAt,
+          finishedAt: DateTime.now().toUtc(),
+          total: items.length,
+          completed: completed,
+          issue: state == ManualRunState.interrupted ? issue : null,
+        ),
+      );
       if (mounted) {
         setState(() {
           _busy = false;

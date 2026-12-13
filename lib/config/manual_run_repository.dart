@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Display-only information; never use this as a synchronization baseline or
 /// to decide whether to overwrite or delete anything.
-enum ManualRunKind { uploadFiles, createDirectories }
+enum ManualRunKind { uploadFiles, createDirectories, downloadFiles }
 
 enum ManualRunState { inProgress, completed, interrupted }
 

@@ -43,10 +43,13 @@ String manualRunLabel(ManualRunSummary summary) {
   String two(int value) => value.toString().padLeft(2, '0');
   final date =
       '${two(time.day)}/${two(time.month)}/${time.year} ${two(time.hour)}:${two(time.minute)}';
-  final label = summary.kind == ManualRunKind.uploadFiles
-      ? 'Ultimo caricamento file'
-      : 'Ultima creazione cartelle';
-  final unit = summary.kind == ManualRunKind.uploadFiles ? 'file' : 'cartelle';
+  final label = switch (summary.kind) {
+    ManualRunKind.uploadFiles => 'Ultimo caricamento file',
+    ManualRunKind.downloadFiles => 'Ultimo download sperimentale',
+    ManualRunKind.createDirectories => 'Ultima creazione cartelle',
+  };
+  final masculine = summary.kind != ManualRunKind.createDirectories;
+  final unit = masculine ? 'file' : 'cartelle';
   final count = '${summary.completed}/${summary.total} $unit';
   final detail = switch (summary.issue) {
     ManualRunIssue.connectionOrBackground =>
@@ -61,11 +64,11 @@ String manualRunLabel(ManualRunSummary summary) {
   };
   return switch (summary.state) {
     ManualRunState.inProgress =>
-      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'avviato' : 'avviata'} il $date, esito non ancora disponibile.',
+      '$label: ${masculine ? 'avviato' : 'avviata'} il $date, esito non ancora disponibile.',
     ManualRunState.completed =>
-      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'completato' : 'completata'} ($count), $date.${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
+      '$label: ${masculine ? 'completato' : 'completata'} ($count), $date.${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
     ManualRunState.interrupted =>
-      '$label: ${summary.kind == ManualRunKind.uploadFiles ? 'interrotto' : 'interrotta'} ($count), $date. $detail${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
+      '$label: ${masculine ? 'interrotto' : 'interrotta'} ($count), $date. $detail${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
   };
 }
 
