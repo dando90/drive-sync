@@ -41,6 +41,33 @@ class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
   }
 
   @override
+  Future<void> forgetUncertainDownload({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required SyncRunGuard guard,
+    required Future<bool> Function(String root, String path) isAbsent,
+  }) async {
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) throw StateError('Sincronizzazione già attiva');
+    try {
+      final journal = SqliteDownloadJournal(database);
+      final pending = await journal.load(pairId, path);
+      if (pending == null ||
+          pending.phase != 'creating' ||
+          pending.rootId != localRoot) {
+        throw StateError('Creazione non disponibile');
+      }
+      if (!await isAbsent(localRoot, path)) {
+        throw StateError('File locale ancora presente');
+      }
+      await journal.forgetUncertainCreation(pending);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  @override
   Future<void> recoverPublishedDownload({
     required String pairId,
     required String path,

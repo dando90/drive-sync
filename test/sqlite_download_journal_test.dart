@@ -7,6 +7,7 @@ import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'new_file_upload_test.dart' show MemoryGuard;
 
 void main() {
   sqfliteFfiInit();
@@ -52,6 +53,80 @@ void main() {
     await db.close();
     await dir.delete(recursive: true);
   });
+
+  test(
+    'uncertain creation is forgotten only after a locked absence check',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepareRecoverable(prepared(), source());
+      await journal.advance(current: prepared(), nextPhase: 'creating');
+      final creating = (await journal.load('pair', 'folder/file.txt'))!;
+      await journal.claimCreation(creating);
+      final guard = MemoryGuard();
+      final store = SqliteSyncHistory(db);
+      Future<void> forget(
+        Future<bool> Function(String, String) absent, {
+        String root = 'root',
+      }) => store.forgetUncertainDownload(
+        pairId: 'pair',
+        path: 'folder/file.txt',
+        localRoot: root,
+        guard: guard,
+        isAbsent: absent,
+      );
+      await expectLater(forget((_, __) async => false), throwsStateError);
+      await expectLater(
+        forget((_, __) async => throw StateError('permission')),
+        throwsStateError,
+      );
+      await expectLater(
+        forget((_, __) async => true, root: 'other'),
+        throwsStateError,
+      );
+      expect(await journal.load('pair', 'folder/file.txt'), isNotNull);
+      expect(guard.held, isFalse);
+      await forget((root, path) async {
+        expect(guard.held, isTrue);
+        expect(root, 'root');
+        expect(path, 'folder/file.txt');
+        return true;
+      });
+      expect(await journal.load('pair', 'folder/file.txt'), isNull);
+      expect(await journal.loadSource(creating), isNull);
+      expect(await db.query('download_creation_attempts'), isEmpty);
+      expect(await store.load('pair'), isEmpty);
+      expect(guard.held, isFalse);
+    },
+  );
+
+  test(
+    'forget rejects an operation changed during the absence check',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepareRecoverable(prepared(), source());
+      await journal.advance(current: prepared(), nextPhase: 'creating');
+      final creating = (await journal.load('pair', 'folder/file.txt'))!;
+      await expectLater(
+        SqliteSyncHistory(db).forgetUncertainDownload(
+          pairId: 'pair',
+          path: creating.path,
+          localRoot: creating.rootId,
+          guard: MemoryGuard(),
+          isAbsent: (_, __) async {
+            await journal.advance(
+              current: creating,
+              nextPhase: 'created',
+              documentId: 'uri',
+            );
+            return true;
+          },
+        ),
+        throwsStateError,
+      );
+      expect((await journal.load('pair', creating.path))!.phase, 'created');
+      expect(await journal.loadSource(creating), isNotNull);
+    },
+  );
 
   test('intent and uncertain creation survive reopening', () async {
     var journal = SqliteDownloadJournal(db);

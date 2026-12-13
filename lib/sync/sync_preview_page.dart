@@ -1078,6 +1078,74 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _forgetUncertainDownload(PendingDownload item) async {
+    if (_busy || item.phase != 'creating') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Controlla la creazione incerta'),
+        content: Text(
+          'Android non ha confermato la creazione di ${item.path}. Controlla la cartella di prova con l’app File: verifica che il file non sia presente e controlla anche eventuali nomi diversi. DriveSync ricontrollerà il percorso e rimuoverà solo la registrazione, senza modificare o eliminare file.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Indietro'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ho controllato'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    HistoryStore? history;
+    try {
+      history = await _services.openHistory();
+      if (history is! DownloadRecoveryStore) {
+        throw StateError('Registro non disponibile');
+      }
+      await (history as DownloadRecoveryStore).forgetUncertainDownload(
+        pairId: widget.pair.id,
+        path: item.path,
+        localRoot: widget.pair.localTreeUri,
+        guard: _services.runGuard,
+        isAbsent: (root, path) async =>
+            await _services.local.inspectFileIfPresent(root, path) == null,
+      );
+      final remaining = await (history as DownloadRecoveryStore)
+          .pendingDownloads(widget.pair.id);
+      if (mounted) {
+        setState(() {
+          _pendingDownloads = remaining;
+          _baselineMessage =
+              'Registrazione rimossa. Calcola di nuovo l’anteprima.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Non è stato possibile rimuovere la registrazione: il file potrebbe essere presente, la cartella non accessibile o l’operazione cambiata. Nessun file è stato modificato.',
+        );
+      }
+    } finally {
+      try {
+        await history?.close();
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Errore durante la chiusura dello storico');
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _recognizeMatchingFiles() async {
     if (_busy || !_allowed || !_foreground) return;
     final account = widget.pair.driveAccountId;
@@ -1404,6 +1472,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       ? () => _cancelPreparedDownload(pending)
                       : null,
                   child: Text('Annulla download: ${pending.path}'),
+                ),
+              if (pending.phase == 'creating')
+                TextButton(
+                  onPressed: !_busy
+                      ? () => _forgetUncertainDownload(pending)
+                      : null,
+                  child: Text('Controlla creazione incerta: ${pending.path}'),
                 ),
             ],
           ],

@@ -20,6 +20,16 @@ abstract interface class DownloadRecoveryStore {
     required SyncRunGuard guard,
   });
 
+  /// Explicitly forget an uncertain create only after a fresh absence check.
+  /// No destination or source files are modified.
+  Future<void> forgetUncertainDownload({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required SyncRunGuard guard,
+    required Future<bool> Function(String root, String path) isAbsent,
+  });
+
   Future<void> recoverPublishedDownload({
     required String pairId,
     required String path,

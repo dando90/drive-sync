@@ -295,6 +295,43 @@ class SqliteDownloadJournal {
     });
   }
 
+  /// The caller holds the shared run lease, has obtained explicit user intent,
+  /// and just verified the target path absent through the selected provider.
+  /// This removes only bookkeeping; no local or remote file is modified.
+  Future<void> forgetUncertainCreation(DownloadPublication current) async {
+    _validate(current);
+    if (current.phase != 'creating' || current.documentId != null) {
+      throw StateError('Creazione non incerta');
+    }
+    await database.transaction((txn) async {
+      final removed = await txn.delete(
+        'download_publications',
+        where:
+            'pair_id = ? AND path = ? AND operation_id = ? AND phase = ? '
+            'AND stage_key = ? AND root_id = ? AND document_id IS NULL',
+        whereArgs: [
+          current.pairId,
+          current.path,
+          current.operationId,
+          'creating',
+          current.stageKey,
+          current.rootId,
+        ],
+      );
+      if (removed != 1) throw StateError('Operazione download cambiata');
+      await txn.delete(
+        'download_publication_sources',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      );
+      await txn.delete(
+        'download_creation_attempts',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      );
+    });
+  }
+
   /// Irrevocably reserve the single provider creation attempt. If the process
   /// stops after this commit, the result is uncertain and requires recovery;
   /// neither elapsed time nor an absent file authorizes an automatic retry.

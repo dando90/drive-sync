@@ -19,10 +19,25 @@ class PendingHistory extends preview.PreviewHistory
     const PendingDownload(path: 'incompleto.txt', phase: 'created'),
     const PendingDownload(path: 'completo.txt', phase: 'published'),
     const PendingDownload(path: 'non-creato.txt', phase: 'prepared'),
+    const PendingDownload(path: 'incerto.txt', phase: 'creating'),
   ];
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
       List.of(pending);
+
+  @override
+  Future<void> forgetUncertainDownload({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required SyncRunGuard guard,
+    required Future<bool> Function(String root, String path) isAbsent,
+  }) async {
+    expect(await isAbsent(localRoot, path), isTrue);
+    pending.removeWhere(
+      (item) => item.path == path && item.phase == 'creating',
+    );
+  }
 
   @override
   Future<void> cancelPreparedDownload({
@@ -55,6 +70,14 @@ class PendingHistory extends preview.PreviewHistory
   }
 }
 
+class AbsentFolders extends probe.TestFolders {
+  @override
+  Future<FileVersion?> inspectFileIfPresent(
+    String treeUri,
+    String path,
+  ) async => null;
+}
+
 void main() {
   testWidgets(
     'pending downloads stop preview and published items can be recovered',
@@ -80,7 +103,7 @@ void main() {
             ),
             defaultNetwork: NetworkPolicy.wifiOnly,
             services: PlatformServices(
-              local: probe.TestFolders(),
+              local: AbsentFolders(),
               network: network,
               auth: preview.PreviewAuth(),
               openHistory: () async => history,
@@ -103,6 +126,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('download interrotti'), findsOneWidget);
       expect(find.text('incompleto.txt'), findsOneWidget);
+      final forget = find.text('Controlla creazione incerta: incerto.txt');
+      await tester.ensureVisible(forget);
+      await tester.tap(forget);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Android non ha confermato'), findsOneWidget);
+      await tester.tap(find.text('Ho controllato'));
+      await tester.pumpAndSettle();
+      expect(find.text('incerto.txt'), findsNothing);
       expect(find.text('completo.txt'), findsOneWidget);
       expect(find.text('Operazioni previste:'), findsNothing);
       expect(networkRequests, 0);
