@@ -16,7 +16,7 @@ L'accesso a Drive richiede il consenso dell'utente allo scope completo `drive`, 
 
 ## Cosa manca
 
-Il download, l'aggiornamento e l'eliminazione dei file, la sincronizzazione bidirezionale completa, la propagazione delle cartelle vuote da Drive al telefono e le attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
+Le build Android di debug includono una prova sperimentale di download di nuovi file, da usare solo con cartelle dedicate ai test; non è ancora verificata sul dispositivo. Aggiornamento ed eliminazione dei file, sincronizzazione bidirezionale completa, propagazione delle cartelle vuote da Drive al telefono e attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
 
 ## Provare il progetto
 

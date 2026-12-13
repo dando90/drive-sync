@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../ports/drive_auth.dart';
 import '../ports/display_awake.dart';
+import '../ports/experimental_download.dart';
 import '../ports/local_folders.dart';
 import '../ports/network_events.dart';
 import '../ports/secret_vault.dart';
@@ -17,6 +18,7 @@ import 'android_local_folders.dart';
 import 'android_recovery_inspector.dart';
 import 'android_tree_scanner.dart';
 import 'android_display_awake.dart';
+import 'android_experimental_download.dart';
 import 'android_foreground_guard.dart';
 import 'google_drive_sign_in.dart';
 import 'network_monitor.dart';
@@ -35,6 +37,7 @@ class PlatformServices {
     required this.displayAwake,
     this.openDownloadProbeDirectory,
     this.inspectPublishedLocal,
+    this.experimentalDownload,
   });
   final LocalFolders local;
   final NetworkEvents network;
@@ -46,21 +49,29 @@ class PlatformServices {
   final Future<Directory> Function()? openDownloadProbeDirectory;
   final Future<RecoveredFile> Function(PublishedDownload)?
   inspectPublishedLocal;
+  final ExperimentalDownload? experimentalDownload;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
+      final guard = AndroidForegroundGuard();
       return PlatformServices(
         local: AndroidLocalFolders(),
         network: AndroidNetworkMonitor(),
         auth: DriveSignIn(),
         openHistory: SqliteSyncHistory.open,
-        runGuard: AndroidForegroundGuard(),
+        runGuard: guard,
         vault: PlatformSecretVault(),
         displayAwake: AndroidDisplayAwake(),
         openDownloadProbeDirectory: kDebugMode ? _downloadProbeDirectory : null,
         inspectPublishedLocal: AndroidRecoveryInspector(
           AndroidTreeScanner(),
         ).inspect,
+        experimentalDownload: kDebugMode
+            ? AndroidExperimentalDownload(
+                guard: guard,
+                openDirectory: _journalDownloadDirectory,
+              )
+            : null,
       );
     }
     return PlatformServices(
@@ -79,6 +90,16 @@ class PlatformServices {
     final path = await const MethodChannel(
       'it.drivesync/folders',
     ).invokeMethod<String>('privateDownloadDirectory');
+    if (path == null || path.isEmpty) {
+      throw StateError('Area temporanea non disponibile');
+    }
+    return Directory(path);
+  }
+
+  static Future<Directory> _journalDownloadDirectory() async {
+    final path = await const MethodChannel(
+      'it.drivesync/folders',
+    ).invokeMethod<String>('privateJournalDownloadDirectory');
     if (path == null || path.isEmpty) {
       throw StateError('Area temporanea non disponibile');
     }

@@ -61,7 +61,13 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "privateDownloadDirectory") {
+                if (call.method == "privateJournalDownloadDirectory") {
+                    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        result.success(File(filesDir, "download-staging").absolutePath)
+                    } else {
+                        result.notImplemented()
+                    }
+                } else if (call.method == "privateDownloadDirectory") {
                     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         result.success(File(cacheDir, "download-probe").absolutePath)
                     } else {

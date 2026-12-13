@@ -175,6 +175,106 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   static const _downloadProbeMaxBytes = 16 * 1024 * 1024;
 
+  Future<void> _experimentalDownload(
+    String path,
+    PreviewDownload? preview,
+  ) async {
+    final service = _services.experimentalDownload;
+    final account = widget.pair.driveAccountId;
+    if (_busy ||
+        !_allowed ||
+        !_foreground ||
+        service == null ||
+        account == null ||
+        _signIn.accountId != account) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Download sperimentale'),
+        content: const Text(
+          'Usa solo una coppia di cartelle dedicata alle prove, senza file personali. Un file incompleto può essere visibile durante il trasferimento. Non modificare la cartella con altre app e mantieni DriveSync in primo piano. Le sottocartelle di destinazione devono già esistere.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continua la prova'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    bool permitted() =>
+        mounted && _foreground && _allowed && _signIn.accountId == account;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+      _baselineMessage = null;
+      _fileProgress = null;
+    });
+    PolicyHttpClient? client;
+    try {
+      if (!permitted()) throw StateError('Trasferimento non consentito');
+      await _services.displayAwake.setEnabled(true);
+      client = PolicyHttpClient(
+        widget.driveClientFactory?.call() ?? http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _downloadProbeClient = client;
+      await service.run(
+        pair: widget.pair,
+        path: path,
+        preview: preview,
+        auth: _signIn,
+        client: client,
+        permitted: permitted,
+        onProgress: (received, total) {
+          if (mounted && total > 0) {
+            setState(() => _fileProgress = received / total);
+          }
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _pendingDownloads = _pendingDownloads
+              .where((item) => item.path != path)
+              .toList();
+          _baselineMessage =
+              'Download sperimentale verificato: $path. Calcola di nuovo l’anteprima.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Download sperimentale interrotto per $path. Il file potrebbe essere incompleto o già presente: calcola di nuovo l’anteprima per controllare e riprendere.',
+        );
+      }
+    } finally {
+      client?.close();
+      _downloadProbeClient = null;
+      try {
+        await _services.displayAwake.setEnabled(false);
+      } catch (_) {
+        /* best effort */
+      }
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _fileProgress = null;
+        });
+      }
+    }
+  }
+
   Future<void> _probeDownload(PreviewItem item) async {
     final openDirectory = _services.openDownloadProbeDirectory;
     final source = item.newLocalFile;
@@ -1201,6 +1301,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 subtitle: Text(
                   pending.phase == 'published'
                       ? 'File pubblicato: verifica e registra il risultato.'
+                      : {
+                              'prepared',
+                              'created',
+                              'publishing',
+                            }.contains(pending.phase) &&
+                            _services.experimentalDownload != null
+                      ? 'Prova di download interrotta: puoi tentare la ripresa.'
                       : 'Download interrotto: recupero automatico non ancora disponibile.',
                 ),
                 trailing:
@@ -1211,6 +1318,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                             ? () => _recoverPublished(pending)
                             : null,
                         child: const Text('Verifica e recupera'),
+                      )
+                    : {
+                            'prepared',
+                            'created',
+                            'publishing',
+                          }.contains(pending.phase) &&
+                          _services.experimentalDownload != null
+                    ? TextButton(
+                        onPressed: !_busy && _allowed && _foreground
+                            ? () => _experimentalDownload(pending.path, null)
+                            : null,
+                        child: const Text('Riprendi prova'),
                       )
                     : null,
               ),
@@ -1237,7 +1356,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                     : null,
                 child: const Text('Carica tutti i file disponibili'),
               ),
-            for (final item in _result!.items)
+            for (final item in _result!.items) ...[
               ListTile(
                 title: Text(item.path),
                 subtitle: Text(
@@ -1268,6 +1387,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       )
                     : null,
               ),
+              if (item.newLocalFile != null &&
+                  _services.experimentalDownload != null)
+                TextButton(
+                  onPressed: _allowed && !_busy && _foreground
+                      ? () =>
+                            _experimentalDownload(item.path, item.newLocalFile)
+                      : null,
+                  child: Text('Scarica per prova: ${item.path}'),
+                ),
+            ],
             if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
               const Text('Cartelle vuote da controllare:'),
               if (_result!.localEmptyDirectories.isNotEmpty)

@@ -47,6 +47,7 @@ class JournaledNewFileDownload {
     required PrivateDownloadStage buffer,
     required bool Function() permitted,
     required Future<void> Function() verifyRemote,
+    void Function(int received, int total)? onProgress,
   }) async {
     void check() {
       if (!permitted()) throw StateError('Trasferimento non consentito');
@@ -80,6 +81,13 @@ class JournaledNewFileDownload {
       check();
       final destination = destinationForLease(lease);
       check();
+      final allPending = await journal.listPending(intent.pairId);
+      if (allPending.any(
+        (item) =>
+            item.path != intent.path || item.operationId != intent.operationId,
+      )) {
+        throw StateError('Altri download richiedono recupero');
+      }
       var pending = await journal.load(intent.pairId, intent.path);
       if (pending == null) {
         if ((await SqliteSyncHistory(
@@ -129,6 +137,7 @@ class JournaledNewFileDownload {
           buffer: buffer,
           networkPermitted: allowed,
           verifyRemote: verifyRemote,
+          onProgress: onProgress,
         );
       } on InvalidDownloadBuffer {
         // Only a private copy can be discarded here. After creation starts,

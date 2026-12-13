@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/platform/platform_services.dart';
 import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/experimental_download.dart';
+import 'package:drivesync/sync/sync_preview.dart';
 import 'package:drivesync/ports/download_recovery.dart';
 import 'package:drivesync/ports/network_events.dart';
 import 'package:drivesync/ports/secret_vault.dart';
@@ -81,6 +83,24 @@ class PreviewVault extends Fake implements SecretVault {
   Future<String?> read(String key) async => null;
 }
 
+class PreviewExperimentalDownload extends Fake implements ExperimentalDownload {
+  String? path;
+  @override
+  Future<void> run({
+    required FolderPair pair,
+    required String path,
+    required PreviewDownload? preview,
+    required DriveAuth auth,
+    required http.Client client,
+    required bool Function() permitted,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    expect(permitted(), isTrue);
+    expect(preview?.fileId, 'file-id');
+    this.path = path;
+  }
+}
+
 void main() {
   testWidgets(
     'download probe verifies Drive bytes without writing to the pair',
@@ -96,6 +116,7 @@ void main() {
       addTearDown(network.events.close);
       final history = PreviewHistory();
       final guard = PreviewGuard();
+      final experimental = PreviewExperimentalDownload();
       final directory = Directory.systemTemp.createTempSync('drivesync-probe-');
       addTearDown(() => directory.deleteSync(recursive: true));
       final bytes = utf8.encode('prova');
@@ -130,6 +151,7 @@ void main() {
               vault: PreviewVault(),
               displayAwake: probe.TestDisplay(),
               openDownloadProbeDirectory: () async => directory,
+              experimentalDownload: experimental,
             ),
             driveClientFactory: () => MockClient((request) async {
               expect(request.method, 'GET');
@@ -178,6 +200,18 @@ void main() {
       expect(history.entries, isEmpty);
       expect(mediaRequests, 1);
       expect(directory.listSync(), isEmpty);
+      final download = find.text('Scarica per prova: demo.txt');
+      await tester.ensureVisible(download);
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('senza file personali'), findsOneWidget);
+      await tester.tap(find.text('Continua la prova'));
+      await tester.pumpAndSettle();
+      expect(experimental.path, 'demo.txt');
+      expect(
+        find.textContaining('Download sperimentale verificato'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );
