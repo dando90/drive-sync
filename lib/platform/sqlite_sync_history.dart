@@ -23,6 +23,24 @@ class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
           .toList(growable: false);
 
   @override
+  Future<void> cancelPreparedDownload({
+    required String pairId,
+    required String path,
+    required SyncRunGuard guard,
+  }) async {
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) throw StateError('Sincronizzazione già attiva');
+    try {
+      final journal = SqliteDownloadJournal(database);
+      final pending = await journal.load(pairId, path);
+      if (pending == null) throw StateError('Download non disponibile');
+      await journal.cancelPrepared(pending);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  @override
   Future<void> recoverPublishedDownload({
     required String pairId,
     required String path,

@@ -13,6 +13,13 @@ class PendingDownload {
 abstract interface class DownloadRecoveryStore {
   Future<List<PendingDownload>> pendingDownloads(String pairId);
 
+  /// No file is deleted or changed; only a never-dispatched intent is removed.
+  Future<void> cancelPreparedDownload({
+    required String pairId,
+    required String path,
+    required SyncRunGuard guard,
+  });
+
   Future<void> recoverPublishedDownload({
     required String pairId,
     required String path,

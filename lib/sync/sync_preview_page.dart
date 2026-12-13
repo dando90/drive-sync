@@ -1013,6 +1013,71 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _cancelPreparedDownload(PendingDownload item) async {
+    if (_busy || item.phase != 'prepared') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Annullare il download?'),
+        content: const Text(
+          'Il download non ha ancora creato un file nella cartella del telefono. Verrà rimossa solo l’operazione in attesa; nessun file sul telefono o su Drive sarà eliminato.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Indietro'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Annulla download'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    HistoryStore? history;
+    try {
+      history = await _services.openHistory();
+      if (history is! DownloadRecoveryStore) {
+        throw StateError('Registro non disponibile');
+      }
+      await (history as DownloadRecoveryStore).cancelPreparedDownload(
+        pairId: widget.pair.id,
+        path: item.path,
+        guard: _services.runGuard,
+      );
+      final remaining = await (history as DownloadRecoveryStore)
+          .pendingDownloads(widget.pair.id);
+      if (mounted) {
+        setState(() {
+          _pendingDownloads = remaining;
+          _baselineMessage =
+              'Download annullato. Calcola di nuovo l’anteprima.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Impossibile annullare il download: l’operazione potrebbe essere cambiata. Calcola di nuovo l’anteprima.',
+        );
+      }
+    } finally {
+      try {
+        await history?.close();
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Errore durante la chiusura dello storico');
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _recognizeMatchingFiles() async {
     if (_busy || !_allowed || !_foreground) return;
     final account = widget.pair.driveAccountId;
@@ -1295,7 +1360,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             const Text(
               'Ci sono download interrotti da controllare prima di calcolare l’anteprima. I file potrebbero essere incompleti: non modificarli mentre sono in corso verifiche.',
             ),
-            for (final pending in _pendingDownloads)
+            for (final pending in _pendingDownloads) ...[
               ListTile(
                 title: Text(pending.path),
                 subtitle: Text(
@@ -1333,6 +1398,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       )
                     : null,
               ),
+              if (pending.phase == 'prepared')
+                TextButton(
+                  onPressed: !_busy
+                      ? () => _cancelPreparedDownload(pending)
+                      : null,
+                  child: Text('Annulla download: ${pending.path}'),
+                ),
+            ],
           ],
           if (_result != null) ...[
             Text('Operazioni previste: ${_result!.items.length}'),

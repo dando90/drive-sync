@@ -18,10 +18,24 @@ class PendingHistory extends preview.PreviewHistory
   final pending = <PendingDownload>[
     const PendingDownload(path: 'incompleto.txt', phase: 'created'),
     const PendingDownload(path: 'completo.txt', phase: 'published'),
+    const PendingDownload(path: 'non-creato.txt', phase: 'prepared'),
   ];
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
       List.of(pending);
+
+  @override
+  Future<void> cancelPreparedDownload({
+    required String pairId,
+    required String path,
+    required SyncRunGuard guard,
+  }) async {
+    expect(pairId, 'pair');
+    expect(path, 'non-creato.txt');
+    pending.removeWhere(
+      (item) => item.path == path && item.phase == 'prepared',
+    );
+  }
 
   @override
   Future<void> recoverPublishedDownload({
@@ -102,6 +116,20 @@ void main() {
         find.textContaining('Download verificato e registrato'),
         findsOneWidget,
       );
+      final cancel = find.text('Annulla download: non-creato.txt');
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'nessun file sul telefono o su Drive sarà eliminato',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Annulla download'));
+      await tester.pumpAndSettle();
+      expect(find.text('non-creato.txt'), findsNothing);
+      expect(find.text('incompleto.txt'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

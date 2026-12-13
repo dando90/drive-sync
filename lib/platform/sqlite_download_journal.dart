@@ -262,6 +262,39 @@ class SqliteDownloadJournal {
     if (changed != 1) throw StateError('Operazione download cambiata');
   }
 
+  /// Abandon only an intent that has never been dispatched to a provider.
+  /// The private stage is deliberately retained for separate safe cleanup.
+  Future<void> cancelPrepared(DownloadPublication current) async {
+    _validate(current);
+    if (current.phase != 'prepared' || current.documentId != null) {
+      throw StateError('Download non annullabile');
+    }
+    await database.transaction((txn) async {
+      final removed = await txn.rawDelete(
+        '''
+        DELETE FROM download_publications
+        WHERE pair_id = ? AND path = ? AND operation_id = ? AND phase = 'prepared'
+          AND stage_key = ? AND root_id = ? AND document_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM download_creation_attempts
+            WHERE operation_id = download_publications.operation_id)
+      ''',
+        [
+          current.pairId,
+          current.path,
+          current.operationId,
+          current.stageKey,
+          current.rootId,
+        ],
+      );
+      if (removed != 1) throw StateError('Operazione download cambiata');
+      await txn.delete(
+        'download_publication_sources',
+        where: 'operation_id = ?',
+        whereArgs: [current.operationId],
+      );
+    });
+  }
+
   /// Irrevocably reserve the single provider creation attempt. If the process
   /// stops after this commit, the result is uncertain and requires recovery;
   /// neither elapsed time nor an absent file authorizes an automatic retry.

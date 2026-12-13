@@ -85,6 +85,50 @@ void main() {
     );
   });
 
+  test(
+    'cancels only the exact prepared intent and keeps later phases',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepareRecoverable(prepared(), source());
+      final stale = DownloadPublication(
+        pairId: 'pair',
+        path: 'folder/file.txt',
+        operationId: 'c' * 32,
+        stageKey: prepared().stageKey,
+        rootId: 'root',
+        phase: 'prepared',
+      );
+      await expectLater(journal.cancelPrepared(stale), throwsStateError);
+      expect(await journal.loadSource(prepared()), isNotNull);
+      await journal.advance(current: prepared(), nextPhase: 'creating');
+      await expectLater(journal.cancelPrepared(prepared()), throwsStateError);
+      expect(
+        (await journal.load('pair', 'folder/file.txt'))!.phase,
+        'creating',
+      );
+      await journal.cancelBeforeCreationDispatch(
+        (await journal.load('pair', 'folder/file.txt'))!,
+      );
+      await journal.cancelPrepared(prepared());
+      expect(await journal.load('pair', 'folder/file.txt'), isNull);
+      expect(await journal.loadSource(prepared()), isNull);
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+    },
+  );
+
+  test(
+    'cannot cancel a prepared row with a recorded creation attempt',
+    () async {
+      final journal = SqliteDownloadJournal(db);
+      await journal.prepareRecoverable(prepared(), source());
+      await db.insert('download_creation_attempts', {
+        'operation_id': prepared().operationId,
+      });
+      await expectLater(journal.cancelPrepared(prepared()), throwsStateError);
+      expect(await journal.load('pair', 'folder/file.txt'), isNotNull);
+    },
+  );
+
   test('creation can be claimed only once even after reopening', () async {
     var journal = SqliteDownloadJournal(db);
     await journal.prepareRecoverable(prepared(), source());
