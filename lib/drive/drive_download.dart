@@ -101,51 +101,62 @@ class DriveDownload {
       await verifyAndCommit();
       return;
     }
-    if (!networkPermitted()) throw StateError('Rete non consentita');
-    final request = http.Request(
-      'GET',
-      Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
-        'alt': 'media',
-      }),
-    );
-    request.headers.addAll(await headers());
-    // Authentication can take time and the policy may change while waiting.
-    if (!networkPermitted()) throw StateError('Rete non consentita');
-    if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
-    final response = await client.send(request);
-    if (!networkPermitted()) {
-      await response.stream.listen(null).cancel();
-      throw StateError('Rete non consentita');
-    }
-    if (offset > 0) {
-      final range = response.headers['content-range'];
-      final match = range == null
-          ? null
-          : RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(range);
-      if (response.statusCode != 206 ||
-          match == null ||
-          int.tryParse(match[1]!) != offset ||
-          int.tryParse(match[2]!) != expectedSize - 1 ||
-          int.tryParse(match[3]!) != expectedSize) {
-        await response.stream.listen(null).cancel();
-        throw StateError('Risposta ripresa download non valida');
-      }
-    } else if (response.statusCode != 200) {
-      await response.stream.listen(null).cancel();
-      throw StateError('Download Drive fallito (HTTP ${response.statusCode})');
-    }
     var received = offset;
-    await for (final chunk in response.stream) {
+    do {
       if (!networkPermitted()) throw StateError('Rete non consentita');
-      if (received + chunk.length > expectedSize) {
-        throw StateError('Dimensione download inattesa');
+      final request = http.Request(
+        'GET',
+        Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
+          'alt': 'media',
+        }),
+      );
+      request.headers.addAll(await headers());
+      // Authentication can take time and the policy may change while waiting.
+      if (!networkPermitted()) throw StateError('Rete non consentita');
+      if (received > 0) request.headers['Range'] = 'bytes=$received-';
+      final response = await client.send(request);
+      if (!networkPermitted()) {
+        await response.stream.listen(null).cancel();
+        throw StateError('Rete non consentita');
       }
-      await sink.append(Uint8List.fromList(chunk));
-      received += chunk.length;
-      if (!networkPermitted()) throw StateError('Rete non consentita');
-      onProgress?.call(received, expectedSize);
-    }
-    if (received != expectedSize) throw StateError('Download interrotto');
+      var responseEnd = expectedSize;
+      if (received > 0) {
+        final range = response.headers['content-range'];
+        final match = range == null
+            ? null
+            : RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(range);
+        final start = match == null ? null : int.tryParse(match[1]!);
+        final end = match == null ? null : int.tryParse(match[2]!);
+        final total = match == null ? null : int.tryParse(match[3]!);
+        if (response.statusCode != 206 ||
+            match == null ||
+            start != received ||
+            end == null ||
+            end < received ||
+            end >= expectedSize ||
+            total != expectedSize) {
+          await response.stream.listen(null).cancel();
+          throw StateError('Risposta ripresa download non valida');
+        }
+        responseEnd = end + 1;
+      } else if (response.statusCode != 200) {
+        await response.stream.listen(null).cancel();
+        throw StateError(
+          'Download Drive fallito (HTTP ${response.statusCode})',
+        );
+      }
+      await for (final chunk in response.stream) {
+        if (!networkPermitted()) throw StateError('Rete non consentita');
+        if (received + chunk.length > responseEnd) {
+          throw StateError('Dimensione download inattesa');
+        }
+        await sink.append(Uint8List.fromList(chunk));
+        received += chunk.length;
+        if (!networkPermitted()) throw StateError('Rete non consentita');
+        onProgress?.call(received, expectedSize);
+      }
+      if (received != responseEnd) throw StateError('Download interrotto');
+    } while (received < expectedSize);
     await verifyAndCommit();
   }
 }

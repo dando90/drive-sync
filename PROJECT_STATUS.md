@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+Il protocollo di download riprendibile accetta una risposta HTTP 206 che copre solo una parte valida dell'intervallo richiesto e richiede automaticamente i byte successivi. Rifiuta risposte che superano l'intervallo dichiarato e verifica comunque versione e impronta prima del completamento. Analisi e 27 test mirati passati con risposte simulate. Il comportamento non è ancora verificato con Drive reale.
+
 Il download ricontrolla la rete dopo il salvataggio di ogni blocco nella copia privata. Un test simula la perdita della rete durante la scrittura e verifica che i byte già ricevuti restino disponibili per la ripresa, senza avviare la verifica finale o segnalare un avanzamento successivo. Analisi e 25 test mirati passati; il download nella cartella della coppia resta da collegare.
 
 La prova di download visualizza la percentuale dei byte ricevuti, incluso l'eventuale avanzamento già presente quando riprende un file parziale. Il completamento del trasferimento è seguito dalla verifica dell'impronta. I test simulano anche una ripresa da una posizione già salvata. Questa modifica è successiva all'APK verificato sul Pixel.

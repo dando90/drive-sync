@@ -50,6 +50,60 @@ class AbortWaitingClient extends http.BaseClient {
 }
 
 void main() {
+  test('continues a valid short range response from its next byte', () async {
+    final stage = MemoryStage([1]);
+    final requests = <String?>[];
+    final client = MockClient((request) async {
+      requests.add(request.headers['range']);
+      if (requests.length == 1) {
+        return http.Response.bytes(
+          [2],
+          206,
+          headers: {'content-range': 'bytes 1-1/4'},
+        );
+      }
+      return http.Response.bytes(
+        [3, 4],
+        206,
+        headers: {'content-range': 'bytes 2-3/4'},
+      );
+    });
+    await DriveDownload(client: client, headers: () async => {}).download(
+      fileId: 'id',
+      expectedSize: 4,
+      sha256: 'a' * 64,
+      stage: stage,
+      networkPermitted: () => true,
+      verifyRemote: () async {},
+    );
+    expect(requests, ['bytes=1-', 'bytes=2-']);
+    expect(stage.bytes, [1, 2, 3, 4]);
+    expect(stage.committed, isTrue);
+  });
+
+  test('rejects a response longer than its declared short range', () async {
+    final stage = MemoryStage([1]);
+    final client = MockClient(
+      (_) async => http.Response.bytes(
+        [2, 3],
+        206,
+        headers: {'content-range': 'bytes 1-1/4'},
+      ),
+    );
+    await expectLater(
+      DriveDownload(client: client, headers: () async => {}).download(
+        fileId: 'id',
+        expectedSize: 4,
+        sha256: 'a' * 64,
+        stage: stage,
+        networkPermitted: () => true,
+        verifyRemote: () async {},
+      ),
+      throwsStateError,
+    );
+    expect(stage.bytes, [1]);
+    expect(stage.committed, isFalse);
+  });
   test(
     'network loss while saving a block stops verification and keeps bytes',
     () async {
