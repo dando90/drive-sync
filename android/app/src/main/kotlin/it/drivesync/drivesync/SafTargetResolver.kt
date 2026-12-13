@@ -52,7 +52,11 @@ class SafTargetResolver(private val resolver: ContentResolver) {
                 requireComplete(rows.extras)
             }
             if (index == parts.lastIndex) {
-                return mapOf("parentUri" to parentUri.toString(), "name" to name, "exists" to (foundId != null))
+                if (foundId == null) return mapOf("parentUri" to parentUri.toString(), "name" to name, "exists" to false)
+                check(foundFlags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Documento parziale" }
+                return mapOf("parentUri" to parentUri.toString(), "name" to name, "exists" to true,
+                    "documentUri" to DocumentsContract.buildDocumentUriUsingTree(tree, foundId!!).toString(),
+                    "isDirectory" to (foundMime == DocumentsContract.Document.MIME_TYPE_DIR))
             }
             check(foundId != null && foundMime == DocumentsContract.Document.MIME_TYPE_DIR && foundFlags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Cartella intermedia non disponibile" }
             parent = foundId!!

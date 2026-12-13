@@ -9,6 +9,53 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   sqfliteFfiInit();
   test(
+    'migration treats existing directory attempts as already dispatched',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('directory-v7-');
+      final path = '${dir.path}/history.sqlite';
+      var db = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 7,
+          onCreate: (db, _) =>
+              SqliteSyncHistory.createLocalDirectoryCreationSchema(db),
+        ),
+      );
+      final intent = LocalDirectoryCreation(
+        pairId: 'pair',
+        path: 'a',
+        rootId: 'root',
+        operationId: 'd' * 32,
+        phase: 'creating',
+      );
+      await SqliteLocalDirectoryJournal(db).begin(intent);
+      await db.close();
+      db = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 8,
+          onUpgrade: (db, from, to) =>
+              SqliteSyncHistory.upgradeSchema(db, from, to),
+        ),
+      );
+      try {
+        await expectLater(
+          SqliteLocalDirectoryJournal(db).claim(intent),
+          throwsA(isA<DatabaseException>()),
+        );
+        expect(
+          (await SqliteLocalDirectoryJournal(
+            db,
+          ).listPending('pair')).single.phase,
+          'creating',
+        );
+      } finally {
+        await db.close();
+        await dir.delete(recursive: true);
+      }
+    },
+  );
+  test(
     'uncertain creation survives restart, rejects retry and completes only by exact identity',
     () async {
       final dir = await Directory.systemTemp.createTemp('directory-journal-');
@@ -38,6 +85,15 @@ void main() {
         throwsA(isA<DatabaseException>()),
       );
       await expectLater(journal.complete(pending), throwsStateError);
+      await expectLater(
+        journal.markCreated(pending, 'content://provider/document/folder'),
+        throwsStateError,
+      );
+      await journal.claim(pending);
+      await expectLater(
+        journal.claim(pending),
+        throwsA(isA<DatabaseException>()),
+      );
       await journal.markCreated(pending, 'content://provider/document/folder');
       final created = (await journal.listPending('pair')).single;
       final stale = LocalDirectoryCreation(
@@ -55,6 +111,7 @@ void main() {
       );
       await journal.complete(created);
       expect(await journal.listPending('pair'), isEmpty);
+      expect(await db.query('local_directory_attempts'), isEmpty);
     },
   );
 
@@ -97,7 +154,7 @@ void main() {
       db = await databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 7,
+          version: 8,
           onUpgrade: (db, oldVersion, newVersion) =>
               SqliteSyncHistory.upgradeSchema(db, oldVersion, newVersion),
         ),

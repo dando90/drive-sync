@@ -73,6 +73,21 @@ class MainActivity : FlutterActivity() {
                     } else {
                         result.notImplemented()
                     }
+                } else if (call.method == "experimentalJournalDirectoryCreate") {
+                    val token = call.argument<String>("token")
+                    val pairId = call.argument<String>("pairId")
+                    val path = call.argument<String>("path")
+                    val operationId = call.argument<String>("operationId")
+                    if (token.isNullOrEmpty() || pairId.isNullOrEmpty() || path.isNullOrEmpty() || operationId.isNullOrEmpty()) {
+                        result.error("invalid_argument", "Operazione non valida", null)
+                    } else scannerExecutor.execute {
+                        try {
+                            val created = SafJournalDirectoryCreate(this).create(token, pairId, path, operationId)
+                            runOnUiThread { result.success(created) }
+                        } catch (_: Exception) {
+                            runOnUiThread { result.error("directory_creation_uncertain", "Creazione non verificata", null) }
+                        }
+                    }
                 } else if (call.method == "experimentalJournalCreate") {
                     val token = call.argument<String>("token")
                     val pairId = call.argument<String>("pairId")

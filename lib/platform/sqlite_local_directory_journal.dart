@@ -74,6 +74,27 @@ class SqliteLocalDirectoryJournal {
     );
   }
 
+  /// One durable claim immediately before dispatch; never repeat on recovery.
+  Future<void> claim(LocalDirectoryCreation value) async {
+    _validate(value);
+    if (value.phase != 'creating') throw StateError('Fase non valida');
+    await database.transaction((txn) async {
+      await txn.rawInsert(
+        '''
+        INSERT INTO local_directory_attempts (operation_id)
+        SELECT operation_id FROM local_directory_creations
+        WHERE pair_id = ? AND path = ? AND root_id = ? AND operation_id = ?
+          AND phase = 'creating' AND document_id IS NULL
+      ''',
+        [value.pairId, value.path, value.rootId, value.operationId],
+      );
+      final changes = Sqflite.firstIntValue(
+        await txn.rawQuery('SELECT changes()'),
+      );
+      if (changes != 1) throw StateError('Operazione cartella cambiata');
+    });
+  }
+
   /// Only call after verifying the provider's returned identity and path.
   Future<void> markCreated(
     LocalDirectoryCreation value,
@@ -83,18 +104,15 @@ class SqliteLocalDirectoryJournal {
     if (value.phase != 'creating' || documentId.isEmpty) {
       throw StateError('Fase non valida');
     }
-    final changed = await database.update(
-      'local_directory_creations',
-      {'phase': 'created', 'document_id': documentId},
-      where:
-          'pair_id = ? AND path = ? AND root_id = ? AND operation_id = ? AND phase = ? AND document_id IS NULL',
-      whereArgs: [
-        value.pairId,
-        value.path,
-        value.rootId,
-        value.operationId,
-        'creating',
-      ],
+    final changed = await database.rawUpdate(
+      '''
+      UPDATE local_directory_creations SET phase = 'created', document_id = ?
+      WHERE pair_id = ? AND path = ? AND root_id = ? AND operation_id = ?
+        AND phase = 'creating' AND document_id IS NULL
+        AND EXISTS (SELECT 1 FROM local_directory_attempts
+          WHERE operation_id = local_directory_creations.operation_id)
+    ''',
+      [documentId, value.pairId, value.path, value.rootId, value.operationId],
     );
     if (changed != 1) throw StateError('Operazione cartella cambiata');
   }
@@ -103,19 +121,26 @@ class SqliteLocalDirectoryJournal {
   Future<void> complete(LocalDirectoryCreation value) async {
     _validate(value);
     if (value.phase != 'created') throw StateError('Cartella non verificata');
-    final changed = await database.delete(
-      'local_directory_creations',
-      where:
-          'pair_id = ? AND path = ? AND root_id = ? AND operation_id = ? AND phase = ? AND document_id = ?',
-      whereArgs: [
-        value.pairId,
-        value.path,
-        value.rootId,
-        value.operationId,
-        'created',
-        value.documentId,
-      ],
-    );
-    if (changed != 1) throw StateError('Operazione cartella cambiata');
+    await database.transaction((txn) async {
+      final changed = await txn.delete(
+        'local_directory_creations',
+        where:
+            'pair_id = ? AND path = ? AND root_id = ? AND operation_id = ? AND phase = ? AND document_id = ?',
+        whereArgs: [
+          value.pairId,
+          value.path,
+          value.rootId,
+          value.operationId,
+          'created',
+          value.documentId,
+        ],
+      );
+      if (changed != 1) throw StateError('Operazione cartella cambiata');
+      await txn.delete(
+        'local_directory_attempts',
+        where: 'operation_id = ?',
+        whereArgs: [value.operationId],
+      );
+    });
   }
 }

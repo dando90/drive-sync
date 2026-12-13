@@ -105,7 +105,7 @@ class SqliteSyncHistory
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 7,
+      version: 8,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -122,12 +122,13 @@ class SqliteSyncHistory
     await createDownloadCreationAttemptSchema(database);
     await addDownloadCreationIdentity(database);
     await createLocalDirectoryCreationSchema(database);
+    await createLocalDirectoryAttemptSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 7,
+    int newVersion = 8,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -151,7 +152,21 @@ class SqliteSyncHistory
     if (oldVersion < 7 && newVersion >= 7) {
       await createLocalDirectoryCreationSchema(database);
     }
+    if (oldVersion < 8 && newVersion >= 8) {
+      await createLocalDirectoryAttemptSchema(database);
+      // Earlier pending rows might already have reached the provider.
+      await database.execute('''
+        INSERT INTO local_directory_attempts (operation_id)
+        SELECT operation_id FROM local_directory_creations
+      ''');
+    }
   }
+
+  static Future<void> createLocalDirectoryAttemptSchema(
+    DatabaseExecutor database,
+  ) => database.execute(
+    'CREATE TABLE local_directory_attempts (operation_id TEXT PRIMARY KEY NOT NULL)',
+  );
 
   static Future<void> createLocalDirectoryCreationSchema(
     DatabaseExecutor database,

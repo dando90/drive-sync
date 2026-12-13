@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../sync/run_guard.dart';
 import 'android_experimental_journal_append.dart';
 import 'android_experimental_journal_create.dart';
+import 'android_experimental_journal_directory_create.dart';
 
 /// Android guard for the foreground prototype. Cooperating app processes must
 /// use the same private lock file; non-cooperating apps are not constrained.
@@ -12,14 +13,19 @@ class AndroidForegroundGuard implements SyncRunGuard {
     MethodChannel? channel,
     AndroidExperimentalJournalAppend? experimentalAppend,
     AndroidExperimentalJournalCreate? experimentalCreate,
+    AndroidExperimentalJournalDirectoryCreate? experimentalDirectoryCreate,
   }) : _channel = channel ?? const MethodChannel('it.drivesync/run_guard'),
        _experimentalAppend =
            experimentalAppend ?? AndroidExperimentalJournalAppend(),
        _experimentalCreate =
-           experimentalCreate ?? AndroidExperimentalJournalCreate();
+           experimentalCreate ?? AndroidExperimentalJournalCreate(),
+       _experimentalDirectoryCreate =
+           experimentalDirectoryCreate ??
+           AndroidExperimentalJournalDirectoryCreate();
   final MethodChannel _channel;
   final AndroidExperimentalJournalAppend _experimentalAppend;
   final AndroidExperimentalJournalCreate _experimentalCreate;
+  final AndroidExperimentalJournalDirectoryCreate _experimentalDirectoryCreate;
 
   @override
   Future<AndroidRunLease?> tryAcquire(String pairId) async {
@@ -33,6 +39,7 @@ class AndroidForegroundGuard implements SyncRunGuard {
             pairId,
             _experimentalAppend,
             _experimentalCreate,
+            _experimentalDirectoryCreate,
           );
   }
 }
@@ -44,13 +51,31 @@ class AndroidRunLease implements SyncRunLease {
     this._pairId,
     this._experimentalAppend,
     this._experimentalCreate,
+    this._experimentalDirectoryCreate,
   );
   final MethodChannel _channel;
   final String _token;
   final String _pairId;
   final AndroidExperimentalJournalAppend _experimentalAppend;
   final AndroidExperimentalJournalCreate _experimentalCreate;
+  final AndroidExperimentalJournalDirectoryCreate _experimentalDirectoryCreate;
   bool _released = false;
+
+  /// Failure is uncertain and must never be automatically retried.
+  Future<String> createDirectoryExperimental({
+    required String path,
+    required String operationId,
+    required String expectedRoot,
+  }) {
+    if (_released) throw StateError('Blocco già rilasciato');
+    return _experimentalDirectoryCreate.create(
+      token: _token,
+      pairId: _pairId,
+      path: path,
+      operationId: operationId,
+      expectedRoot: expectedRoot,
+    );
+  }
 
   /// Failure is an uncertain outcome. Never automatically invoke it again.
   Future<({String uri, int modifiedMillis})> createExperimental({
