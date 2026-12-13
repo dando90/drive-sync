@@ -142,6 +142,7 @@ class DriveDownload {
       }
       await sink.append(Uint8List.fromList(chunk));
       received += chunk.length;
+      if (!networkPermitted()) throw StateError('Rete non consentita');
       onProgress?.call(received, expectedSize);
     }
     if (received != expectedSize) throw StateError('Download interrotto');

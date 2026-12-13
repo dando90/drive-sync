@@ -27,6 +27,17 @@ class MemoryStage implements DownloadStage {
   }
 }
 
+class NetworkChangingStage extends MemoryStage {
+  NetworkChangingStage(this.onWrite) : super([]);
+  final void Function() onWrite;
+
+  @override
+  Future<void> append(Uint8List data) async {
+    await super.append(data);
+    onWrite();
+  }
+}
+
 class AbortWaitingClient extends http.BaseClient {
   final started = Completer<void>();
 
@@ -39,6 +50,34 @@ class AbortWaitingClient extends http.BaseClient {
 }
 
 void main() {
+  test(
+    'network loss while saving a block stops verification and keeps bytes',
+    () async {
+      var allowed = true;
+      var verified = false;
+      final stage = NetworkChangingStage(() => allowed = false);
+      final client = MockClient((_) async => http.Response.bytes([1, 2], 200));
+      final progress = <int>[];
+      await expectLater(
+        DriveDownload(client: client, headers: () async => {}).download(
+          fileId: 'id',
+          expectedSize: 2,
+          sha256: 'a' * 64,
+          stage: stage,
+          networkPermitted: () => allowed,
+          verifyRemote: () async {
+            verified = true;
+          },
+          onProgress: (received, _) => progress.add(received),
+        ),
+        throwsStateError,
+      );
+      expect(stage.bytes, [1, 2]);
+      expect(stage.committed, isFalse);
+      expect(verified, isFalse);
+      expect(progress, [0]);
+    },
+  );
   test(
     'policy client aborts an in-flight download on a forbidden network',
     () async {

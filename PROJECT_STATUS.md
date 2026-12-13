@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+Il download ricontrolla la rete dopo il salvataggio di ogni blocco nella copia privata. Un test simula la perdita della rete durante la scrittura e verifica che i byte già ricevuti restino disponibili per la ripresa, senza avviare la verifica finale o segnalare un avanzamento successivo. Analisi e 25 test mirati passati; il download nella cartella della coppia resta da collegare.
+
 La prova di download visualizza la percentuale dei byte ricevuti, incluso l'eventuale avanzamento già presente quando riprende un file parziale. Il completamento del trasferimento è seguito dalla verifica dell'impronta. I test simulano anche una ripresa da una posizione già salvata. Questa modifica è successiva all'APK verificato sul Pixel.
 
 APK più recente per il Pixel: `build/app/outputs/flutter-apk/drivesync-identita-saf-debug.apk`. Build debug e compilazione Kotlin riuscite, 32 test mirati e analisi Dart passati. La firma coincide con `drivesync-prova-download-debug.apk`. L'utente riferisce sul Pixel «Download di prova verificato» e «Prova di scrittura e ripresa riuscita». Dopo la prima prova il file resta nell'anteprima e non compare nella cartella della coppia, coerentemente con la prova che verifica i dati nella cache senza pubblicarli né aggiornare lo storico. Il file di prova è `build/test-pixel/prova-download-drive.txt` e la cartella diagnostica è `build/test-pixel/diagnostica-identita-vuota`. La pubblicazione dei download nella cartella della coppia rimane da completare.
