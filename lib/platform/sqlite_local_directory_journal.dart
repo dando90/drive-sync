@@ -95,6 +95,24 @@ class SqliteLocalDirectoryJournal {
     });
   }
 
+  /// Only the current worker, before invoking the platform bridge, knows that
+  /// no request was dispatched. Never use this to infer an interrupted result.
+  Future<void> cancelBeforeDispatch(LocalDirectoryCreation value) async {
+    _validate(value);
+    if (value.phase != 'creating') throw StateError('Fase non valida');
+    final removed = await database.rawDelete(
+      '''
+      DELETE FROM local_directory_creations
+      WHERE pair_id = ? AND path = ? AND root_id = ? AND operation_id = ?
+        AND phase = 'creating' AND document_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM local_directory_attempts
+          WHERE operation_id = local_directory_creations.operation_id)
+    ''',
+      [value.pairId, value.path, value.rootId, value.operationId],
+    );
+    if (removed != 1) throw StateError('Operazione cartella cambiata');
+  }
+
   /// Only call after verifying the provider's returned identity and path.
   Future<void> markCreated(
     LocalDirectoryCreation value,

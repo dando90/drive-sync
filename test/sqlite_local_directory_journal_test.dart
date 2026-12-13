@@ -91,6 +91,10 @@ void main() {
       );
       await journal.claim(pending);
       await expectLater(
+        journal.cancelBeforeDispatch(pending),
+        throwsStateError,
+      );
+      await expectLater(
         journal.claim(pending),
         throwsA(isA<DatabaseException>()),
       );
