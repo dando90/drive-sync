@@ -128,6 +128,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   String? _baselineMessage;
   double? _fileProgress;
   List<PendingDownload> _pendingDownloads = const [];
+  List<PendingLocalDirectory> _pendingDirectories = const [];
 
   bool get _allowed => networkAllowed(
     effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
@@ -864,6 +865,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _result = null;
       _baselineMessage = null;
       _pendingDownloads = const [];
+      _pendingDirectories = const [];
     });
     HistoryStore? history;
     PolicyHttpClient? client;
@@ -881,13 +883,23 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!mounted) return;
       final openedHistory = await _services.openHistory();
       history = openedHistory;
-      if (openedHistory is DownloadRecoveryStore) {
-        final pending = await (openedHistory as DownloadRecoveryStore)
-            .pendingDownloads(widget.pair.id);
-        if (pending.isNotEmpty) {
-          if (mounted) setState(() => _pendingDownloads = pending);
-          return;
+      final pending = openedHistory is DownloadRecoveryStore
+          ? await (openedHistory as DownloadRecoveryStore).pendingDownloads(
+              widget.pair.id,
+            )
+          : <PendingDownload>[];
+      final directories = openedHistory is LocalDirectoryRecoveryStore
+          ? await (openedHistory as LocalDirectoryRecoveryStore)
+                .pendingLocalDirectories(widget.pair.id)
+          : <PendingLocalDirectory>[];
+      if (pending.isNotEmpty || directories.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _pendingDownloads = pending;
+            _pendingDirectories = directories;
+          });
         }
+        return;
       }
       client = PolicyHttpClient(
         widget.driveClientFactory?.call() ?? http.Client(),
@@ -1256,7 +1268,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(
           () => _error = error is PendingDownloadsExist
-              ? 'Ci sono download interrotti da controllare. Calcola di nuovo l’anteprima per visualizzarli.'
+              ? 'Ci sono download o cartelle da controllare. Calcola di nuovo l’anteprima per visualizzarli.'
               : error is StateError &&
                     error.message ==
                         'Inventario Drive contiene elementi non supportati'
@@ -1478,6 +1490,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             ),
           if (_runStatusWarning != null) Text(_runStatusWarning!),
           if (_baselineMessage != null) Text(_baselineMessage!),
+          if (_pendingDirectories.isNotEmpty) ...[
+            const Text(
+              'Ci sono creazioni di cartelle locali da controllare. Il recupero automatico non è ancora disponibile.',
+            ),
+            for (final directory in _pendingDirectories) Text(directory.path),
+          ],
           if (_pendingDownloads.isNotEmpty) ...[
             const Text(
               'Ci sono download interrotti da controllare prima di calcolare l’anteprima. I file potrebbero essere incompleti: non modificarli mentre sono in corso verifiche.',

@@ -8,6 +8,7 @@ import 'package:drivesync/drive/drive_download_source_verifier.dart';
 import 'package:drivesync/drive/drive_lookup.dart';
 import 'package:drivesync/drive/drive_recovery_inspector.dart';
 import 'package:drivesync/platform/journaled_new_file_download.dart';
+import 'package:drivesync/platform/sqlite_local_directory_journal.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
@@ -100,6 +101,31 @@ void main() {
         permitted: allowed ?? () => true,
         verifyRemote: verify ?? () async {},
       );
+
+  test(
+    'does not start while a local directory creation needs recovery',
+    () async {
+      await SqliteLocalDirectoryJournal(db).begin(
+        LocalDirectoryCreation(
+          pairId: 'pair',
+          path: 'folder',
+          rootId: 'root',
+          operationId: 'f' * 32,
+          phase: 'creating',
+        ),
+      );
+      await expectLater(
+        run(
+          MockClient(
+            (_) async => throw StateError('unexpected network request'),
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(await journal.load('pair', 'file.txt'), isNull);
+      expect(guard.held, isFalse);
+    },
+  );
 
   test(
     'binds destination to the acquired lease and releases it on failure',

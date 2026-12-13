@@ -24,9 +24,16 @@ class PendingDownloadGuard implements SyncRunGuard {
         if (history is! DownloadRecoveryStore) {
           throw StateError('Verifica download interrotti non disponibile');
         }
+        if (history is! LocalDirectoryRecoveryStore) {
+          throw StateError('Verifica cartelle interrotte non disponibile');
+        }
         final pending = await (history as DownloadRecoveryStore)
             .pendingDownloads(pairId);
-        if (pending.isNotEmpty) throw PendingDownloadsExist();
+        final directories = await (history as LocalDirectoryRecoveryStore)
+            .pendingLocalDirectories(pairId);
+        if (pending.isNotEmpty || directories.isNotEmpty) {
+          throw PendingDownloadsExist();
+        }
       } finally {
         await history.close();
       }

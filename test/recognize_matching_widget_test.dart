@@ -40,10 +40,17 @@ class PreviewNetwork extends Fake implements NetworkEvents {
 }
 
 class PreviewHistory extends Fake
-    implements HistoryStore, DownloadRecoveryStore {
+    implements
+        HistoryStore,
+        DownloadRecoveryStore,
+        LocalDirectoryRecoveryStore {
   final entries = <String, PreviousVersions>{};
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async => [];
+  @override
+  Future<List<PendingLocalDirectory>> pendingLocalDirectories(
+    String pairId,
+  ) async => [];
   @override
   Future<Map<String, PreviousVersions>> load(String pairId) async =>
       Map.of(entries);

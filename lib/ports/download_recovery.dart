@@ -8,6 +8,16 @@ class PendingDownload {
   final String phase;
 }
 
+class PendingLocalDirectory {
+  const PendingLocalDirectory({required this.path, required this.phase});
+  final String path;
+  final String phase;
+}
+
+abstract interface class LocalDirectoryRecoveryStore {
+  Future<List<PendingLocalDirectory>> pendingLocalDirectories(String pairId);
+}
+
 /// Optional capability of a persistent history store. Pending transfers must
 /// be inspected before treating a partial local file as ordinary user data.
 abstract interface class DownloadRecoveryStore {

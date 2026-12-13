@@ -6,6 +6,7 @@ import 'private_download_stage.dart';
 import 'sqlite_download_journal.dart';
 import 'sqlite_new_file_publication.dart';
 import 'sqlite_sync_history.dart';
+import 'sqlite_local_directory_journal.dart';
 
 /// Direct publication; the final name may be visible while incomplete.
 /// The default constructor requires exclusive creation. The explicitly named
@@ -81,6 +82,11 @@ class JournaledNewFileDownload {
       check();
       final destination = destinationForLease(lease);
       check();
+      if ((await SqliteLocalDirectoryJournal(
+        journal.database,
+      ).listPending(intent.pairId)).isNotEmpty) {
+        throw StateError('Una cartella richiede recupero');
+      }
       final allPending = await journal.listPending(intent.pairId);
       if (allPending.any(
         (item) =>

@@ -27,7 +27,7 @@ String? localErrorMessage(Object error) {
 /// Do not expose HTTP exceptions: resumable-session URLs are sensitive.
 String uploadErrorMessage(Object error) {
   if (error is PendingDownloadsExist) {
-    return 'Ci sono download interrotti da controllare. Calcola di nuovo l’anteprima per visualizzarli.';
+    return 'Ci sono download o cartelle da controllare. Calcola di nuovo l’anteprima per visualizzarli.';
   }
   final local = localErrorMessage(error);
   if (local != null) return local;
@@ -84,7 +84,7 @@ String previewErrorMessage(Object error) {
 
 String directoryErrorMessage(Object error) {
   if (error is PendingDownloadsExist) {
-    return 'Ci sono download interrotti da controllare. Calcola di nuovo l’anteprima per visualizzarli.';
+    return 'Ci sono download o cartelle da controllare. Calcola di nuovo l’anteprima per visualizzarli.';
   }
   final local = localErrorMessage(error);
   if (local != null) return local;

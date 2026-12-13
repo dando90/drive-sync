@@ -8,13 +8,25 @@ import '../sync/recover_published_download.dart';
 import '../ports/download_recovery.dart';
 import 'sqlite_download_journal.dart';
 import 'sqlite_download_recovery.dart';
+import 'sqlite_local_directory_journal.dart';
 
 /// SQLite adapter for verified per-pair baselines. A failed transaction never
 /// replaces the previous snapshot. Only Android is composed for now; the same
 /// database API has desktop adapters that can be selected for future ports.
-class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
+class SqliteSyncHistory
+    implements
+        HistoryStore,
+        DownloadRecoveryStore,
+        LocalDirectoryRecoveryStore {
   SqliteSyncHistory(this.database);
   final Database database;
+
+  @override
+  Future<List<PendingLocalDirectory>> pendingLocalDirectories(
+    String pairId,
+  ) async => (await SqliteLocalDirectoryJournal(database).listPending(pairId))
+      .map((row) => PendingLocalDirectory(path: row.path, phase: row.phase))
+      .toList(growable: false);
 
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
@@ -93,7 +105,7 @@ class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 6,
+      version: 7,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -109,12 +121,13 @@ class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
     await createDownloadSourceSchema(database);
     await createDownloadCreationAttemptSchema(database);
     await addDownloadCreationIdentity(database);
+    await createLocalDirectoryCreationSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 6,
+    int newVersion = 7,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -135,7 +148,26 @@ class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
     if (oldVersion < 6 && newVersion >= 6) {
       await addDownloadCreationIdentity(database);
     }
+    if (oldVersion < 7 && newVersion >= 7) {
+      await createLocalDirectoryCreationSchema(database);
+    }
   }
+
+  static Future<void> createLocalDirectoryCreationSchema(
+    DatabaseExecutor database,
+  ) => database.execute('''
+    CREATE TABLE local_directory_creations (
+      pair_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      root_id TEXT NOT NULL,
+      operation_id TEXT NOT NULL UNIQUE,
+      phase TEXT NOT NULL CHECK (phase IN ('creating', 'created')),
+      document_id TEXT,
+      PRIMARY KEY (pair_id, path),
+      CHECK ((phase = 'creating' AND document_id IS NULL)
+          OR (phase = 'created' AND document_id IS NOT NULL))
+    )
+  ''');
 
   static Future<void> createHistorySchema(DatabaseExecutor database) =>
       database.execute('''

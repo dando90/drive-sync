@@ -5,12 +5,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'recognize_matching_widget_test.dart' show PreviewGuard;
 
-class TestHistory extends Fake implements HistoryStore, DownloadRecoveryStore {
+class TestHistory extends Fake
+    implements
+        HistoryStore,
+        DownloadRecoveryStore,
+        LocalDirectoryRecoveryStore {
   TestHistory(this.guard);
   final PreviewGuard guard;
   bool pending = false;
   bool closed = false;
   bool failClose = false;
+  bool pendingDirectory = false;
+  @override
+  Future<List<PendingLocalDirectory>> pendingLocalDirectories(
+    String pairId,
+  ) async => pendingDirectory
+      ? [const PendingLocalDirectory(path: 'a', phase: 'creating')]
+      : [];
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async {
     expect(guard.busy, isTrue);
@@ -26,6 +37,19 @@ class TestHistory extends Fake implements HistoryStore, DownloadRecoveryStore {
 }
 
 void main() {
+  test('blocks when a local directory creation needs recovery', () async {
+    final delegate = PreviewGuard();
+    final history = TestHistory(delegate)..pendingDirectory = true;
+    final guard = PendingDownloadGuard(
+      delegate: delegate,
+      openHistory: () async => history,
+    );
+    await expectLater(
+      guard.tryAcquire('pair'),
+      throwsA(isA<PendingDownloadsExist>()),
+    );
+    expect(delegate.busy, isFalse);
+  });
   test(
     'checks under the lease and retains it for an allowed mutation',
     () async {

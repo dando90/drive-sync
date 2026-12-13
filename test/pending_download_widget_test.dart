@@ -26,6 +26,13 @@ class PendingHistory extends preview.PreviewHistory
       List.of(pending);
 
   @override
+  Future<List<PendingLocalDirectory>> pendingLocalDirectories(
+    String pairId,
+  ) async => [
+    const PendingLocalDirectory(path: 'cartella-incerta', phase: 'creating'),
+  ];
+
+  @override
   Future<void> forgetUncertainDownload({
     required String pairId,
     required String path,
@@ -126,6 +133,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('download interrotti'), findsOneWidget);
       expect(find.text('incompleto.txt'), findsOneWidget);
+      expect(find.text('cartella-incerta'), findsOneWidget);
       final forget = find.text('Controlla creazione incerta: incerto.txt');
       await tester.ensureVisible(forget);
       await tester.tap(forget);
