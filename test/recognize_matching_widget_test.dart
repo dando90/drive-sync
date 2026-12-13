@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/platform/platform_services.dart';
 import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/download_recovery.dart';
 import 'package:drivesync/ports/network_events.dart';
 import 'package:drivesync/ports/secret_vault.dart';
 import 'package:drivesync/sync/run_guard.dart';
@@ -36,8 +37,11 @@ class PreviewNetwork extends Fake implements NetworkEvents {
   Stream<NetworkKind> watch() => events.stream;
 }
 
-class PreviewHistory extends Fake implements HistoryStore {
+class PreviewHistory extends Fake
+    implements HistoryStore, DownloadRecoveryStore {
   final entries = <String, PreviousVersions>{};
+  @override
+  Future<List<PendingDownload>> pendingDownloads(String pairId) async => [];
   @override
   Future<Map<String, PreviousVersions>> load(String pairId) async =>
       Map.of(entries);

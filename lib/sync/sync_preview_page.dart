@@ -28,6 +28,7 @@ import 'policy_http_client.dart';
 import 'upload_batch.dart';
 import 'local_error_message.dart';
 import 'recover_published_download.dart';
+import 'pending_download_guard.dart';
 import 'empty_directory_upload.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
@@ -105,6 +106,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   late final _services = widget.services ?? PlatformServices.current();
   late final _signIn = _services.auth;
   late final _manualRuns = ManualRunRepository();
+  late final _mutationGuard = PendingDownloadGuard(
+    delegate: _services.runGuard,
+    openHistory: _services.openHistory,
+  );
   late final StreamSubscription<NetworkKind> _networkSubscription;
   late final NetworkGate _gate;
   PolicyHttpClient? _uploadClient;
@@ -468,7 +473,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         headers: _signIn.headers,
         lookup: lookup,
         ids: ids,
-        guard: _services.runGuard,
+        guard: _mutationGuard,
       );
       final parent = await pathResolver.ensure(
         rootId: verifiedRoot,
@@ -484,7 +489,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         ),
       );
       final operation = NewFileUpload(
-        guard: _services.runGuard,
+        guard: _mutationGuard,
         history: history,
         lookup: lookup,
         ids: ids,
@@ -593,7 +598,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           headers: _signIn.headers,
           vault: _services.vault,
         ),
-        guard: _services.runGuard,
+        guard: _mutationGuard,
       );
       final resolver = DriveFolderPath(lookup);
       for (final path in paths) {
@@ -946,7 +951,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             auth: _signIn,
             local: _services.local,
             history: history,
-            guard: _services.runGuard,
+            guard: _mutationGuard,
           ).recordMatches(
             pairId: widget.pair.id,
             localTree: widget.pair.localTreeUri,
@@ -963,10 +968,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     } catch (error) {
       if (mounted) {
         setState(
-          () => _error =
-              error is StateError &&
-                  error.message ==
-                      'Inventario Drive contiene elementi non supportati'
+          () => _error = error is PendingDownloadsExist
+              ? 'Ci sono download interrotti da controllare. Calcola di nuovo l’anteprima per visualizzarli.'
+              : error is StateError &&
+                    error.message ==
+                        'Inventario Drive contiene elementi non supportati'
               ? 'Sono presenti elementi Google non supportati: nessuna corrispondenza è stata registrata.'
               : 'Riconoscimento non completato. Controlla rete, account e cartelle, poi riprova.',
         );
