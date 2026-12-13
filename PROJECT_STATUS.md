@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+Preparato un raccordo sperimentale Android fra registro SQLite, blocco, creazione SAF, scrittura riprendibile e scansione finale. Controlla fase e identità dell'operazione e verifica dimensione e impronta finali; un esito incerto della creazione non deve essere ripetuto automaticamente. Analisi e 15 test mirati passati, con canali Android e contenuti simulati; il primo tentativo del test nuovo aveva un'identità sorgente errata ed è stato corretto. Il raccordo non implementa il contratto di creazione esclusiva, non è collegato all'interfaccia né provato sul Pixel: SAF non garantisce l'atomicità rispetto ad altre app e i file incompleti possono essere visibili.
+
 La verifica di recupero ricontrolla alla fine che il nome Drive identifichi ancora un solo file con l'ID atteso: se durante la verifica compare un omonimo, interrompe l'operazione invece di registrare uno storico ambiguo. Sedici test mirati passati con Drive simulato. Il controllo aggiunge una ricerca Drive e non rende atomica la verifica rispetto a modifiche successive; non è ancora provato sul Pixel.
 
 Il protocollo di download riprendibile accetta una risposta HTTP 206 che copre solo una parte valida dell'intervallo richiesto e richiede automaticamente i byte successivi. Rifiuta risposte che superano l'intervallo dichiarato e verifica comunque versione e impronta prima del completamento. Analisi e 27 test mirati passati con risposte simulate. Il comportamento non è ancora verificato con Drive reale.
