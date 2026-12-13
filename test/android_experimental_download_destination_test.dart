@@ -1,14 +1,20 @@
+import 'dart:io';
+
 import 'package:crypto/crypto.dart';
+import 'package:drivesync/drive/drive_download.dart';
 import 'package:drivesync/platform/android_experimental_download_destination.dart';
 import 'package:drivesync/platform/android_experimental_journal_append.dart';
 import 'package:drivesync/platform/android_experimental_journal_create.dart';
 import 'package:drivesync/platform/android_foreground_guard.dart';
 import 'package:drivesync/platform/android_tree_scanner.dart';
+import 'package:drivesync/platform/journaled_new_file_download.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -143,6 +149,141 @@ void main() {
       expect(completed.size, 3);
       expect(appendCalls, 1);
       await lease.release();
+    },
+  );
+
+  test(
+    'experimental coordinator downloads and records through Android bridge',
+    () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      await SqliteSyncHistory.createSchema(db);
+      final directory = await Directory.systemTemp.createTemp(
+        'android-download-',
+      );
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(guardChannel, null);
+        messenger.setMockMethodCallHandler(foldersChannel, null);
+        await db.close();
+        await directory.delete(recursive: true);
+      });
+      final identity = DownloadStageIdentity(
+        pairId: 'pair',
+        accountId: 'account',
+        remoteId: 'remote',
+        fingerprint: hash,
+        size: 3,
+        destinationRoot: root,
+        destinationPath: 'file',
+      );
+      final intent = DownloadPublication(
+        pairId: 'pair',
+        path: 'file',
+        operationId: 'c' * 32,
+        stageKey: identity.key,
+        rootId: root,
+        phase: 'prepared',
+      );
+      final source = DownloadPublicationSource(
+        accountId: 'account',
+        sourceId: 'remote',
+        sourceRoot: 'drive',
+        sourceParent: 'drive',
+        fingerprint: hash,
+        size: 3,
+        modifiedAt: DateTime.utc(2025),
+      );
+      final journal = SqliteDownloadJournal(db);
+      var fileSize = -1;
+      var creates = 0;
+      var appendCalls = 0;
+      messenger.setMockMethodCallHandler(
+        guardChannel,
+        (call) async => call.method == 'acquire' ? 'token' : true,
+      );
+      messenger.setMockMethodCallHandler(foldersChannel, (call) async {
+        switch (call.method) {
+          case 'inspectRelativeFile':
+            return fileSize < 0
+                ? []
+                : [
+                    {
+                      'path': 'file',
+                      'type': 'file',
+                      'uri': uri,
+                      'size': fileSize,
+                      'sha256': fileSize == 0 ? emptyHash : hash,
+                      'modifiedMillis': 123,
+                    },
+                  ];
+          case 'experimentalJournalCreate':
+            creates++;
+            fileSize = 0;
+            return {
+              'rootUri': root,
+              'path': 'file',
+              'type': 'file',
+              'uri': uri,
+              'size': 0,
+              'sha256': emptyHash,
+              'modifiedMillis': 123,
+            };
+          case 'experimentalJournalAppend':
+            fileSize = 3;
+            if (appendCalls++ == 0) {
+              throw PlatformException(code: 'response_lost');
+            }
+            return 3;
+        }
+        throw StateError('unexpected');
+      });
+      final guard = AndroidForegroundGuard(
+        channel: guardChannel,
+        experimentalCreate: AndroidExperimentalJournalCreate(
+          channel: foldersChannel,
+        ),
+        experimentalAppend: AndroidExperimentalJournalAppend(
+          channel: foldersChannel,
+        ),
+      );
+      final buffer = PrivateDownloadStage(
+        directory: directory,
+        identity: identity,
+      );
+      final operation = JournaledNewFileDownload.experimental(
+        guard: guard,
+        journal: journal,
+        downloader: DriveDownload(
+          client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
+          headers: () async => {},
+        ),
+        destinationForLease: (lease) => AndroidExperimentalDownloadDestination(
+          pairId: 'pair',
+          lease: lease as AndroidRunLease,
+          journal: journal,
+          scanner: AndroidTreeScanner(channel: foldersChannel),
+          permitted: () => true,
+        ),
+      );
+      Future<void> run() => operation.run(
+        intent: intent,
+        source: source,
+        currentAccountId: () => 'account',
+        buffer: buffer,
+        permitted: () => true,
+        verifyRemote: () async {},
+      );
+      await expectLater(run(), throwsA(isA<PlatformException>()));
+      expect((await journal.load('pair', 'file'))!.phase, 'created');
+      expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
+      await run();
+      expect(creates, 1);
+      expect(appendCalls, 2);
+      expect(fileSize, 3);
+      expect(await journal.load('pair', 'file'), isNull);
+      expect(
+        (await SqliteSyncHistory(db).load('pair'))['file']!.local!.fingerprint,
+        hash,
+      );
     },
   );
 }

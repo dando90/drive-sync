@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../ports/new_file_destination.dart';
 import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
@@ -7,7 +9,8 @@ import 'sqlite_download_journal.dart';
 /// implement NewFileDestination: SAF does not establish that its creation is
 /// atomic with respect to other apps. Callers must retain the journal and must
 /// not retry an uncertain create. Incomplete files can be visible.
-class AndroidExperimentalDownloadDestination {
+class AndroidExperimentalDownloadDestination
+    implements ExperimentalFileDestination {
   AndroidExperimentalDownloadDestination({
     required this.pairId,
     required this.lease,
@@ -26,6 +29,7 @@ class AndroidExperimentalDownloadDestination {
     if (!permitted()) throw StateError('Trasferimento non consentito');
   }
 
+  @override
   Future<DestinationFile?> inspect(String root, String path) async {
     _check();
     final file = await scanner.inspectRelativeFileIfPresent(root, path);
@@ -38,6 +42,28 @@ class AndroidExperimentalDownloadDestination {
       size: file.size,
       version: file.version,
     );
+  }
+
+  @override
+  Future<DestinationFile> createNew(String root, String path) async {
+    final pending = await journal.load(pairId, path);
+    if (pending == null || pending.rootId != root) {
+      throw StateError('Operazione download cambiata');
+    }
+    return create(pending);
+  }
+
+  @override
+  Future<void> appendVerified(DestinationFile file, File verifiedSource) async {
+    final pending = await journal.load(pairId, file.path);
+    if (pending == null ||
+        pending.rootId != file.root ||
+        pending.documentId != file.id) {
+      throw StateError('Operazione download cambiata');
+    }
+    // The native bridge independently opens and hashes the private stage
+    // identified by this operation. It does not trust a caller-supplied path.
+    await append(pending);
   }
 
   Future<DestinationFile> create(DownloadPublication pending) async {

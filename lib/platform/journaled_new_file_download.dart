@@ -7,24 +7,35 @@ import 'sqlite_download_journal.dart';
 import 'sqlite_new_file_publication.dart';
 import 'sqlite_sync_history.dart';
 
-/// Experimental direct publication. The destination must implement exclusive
-/// creation and prefix-verified append; the final name may be visible while
-/// incomplete. This is not connected to Android or the user interface.
+/// Direct publication; the final name may be visible while incomplete.
+/// The default constructor requires exclusive creation. The explicitly named
+/// experimental constructor is only for isolated tests with weaker providers.
 class JournaledNewFileDownload {
   JournaledNewFileDownload({
     required this.guard,
     required this.journal,
+    required NewFileDestination Function(SyncRunLease lease)
+    this.destinationForLease,
+    required this.downloader,
+  }) : _experimental = false;
+
+  /// Confined test-data path: no claim of atomic SAF creation or publication.
+  JournaledNewFileDownload.experimental({
+    required this.guard,
+    required this.journal,
     required this.destinationForLease,
     required this.downloader,
-  });
+  }) : _experimental = true;
 
   final SyncRunGuard guard;
   final SqliteDownloadJournal journal;
 
   /// Bind platform-specific operations to the lease that protects this run.
   /// The factory must not retain or use the lease after the run has finished.
-  final NewFileDestination Function(SyncRunLease lease) destinationForLease;
+  final ExperimentalFileDestination Function(SyncRunLease lease)
+  destinationForLease;
   final DriveDownload downloader;
+  final bool _experimental;
 
   /// [verifyRemote] must verify account, full parent path, unique name, file
   /// identity and source version; it must throw on incomplete information.
@@ -128,17 +139,23 @@ class JournaledNewFileDownload {
       check();
       await buffer.withVerifiedFile(
         (file) =>
-            SqliteNewFilePublication(
-              journal: journal,
-              destination: destination,
-            ).publish(
-              pairId: intent.pairId,
-              path: intent.path,
-              accountId: source.accountId,
-              verifiedSource: file,
-              permitted: allowed,
-              verifyRemote: verifyRemote,
-            ),
+            (_experimental
+                    ? SqliteNewFilePublication.experimental(
+                        journal: journal,
+                        destination: destination,
+                      )
+                    : SqliteNewFilePublication(
+                        journal: journal,
+                        destination: destination as NewFileDestination,
+                      ))
+                .publish(
+                  pairId: intent.pairId,
+                  path: intent.path,
+                  accountId: source.accountId,
+                  verifiedSource: file,
+                  permitted: allowed,
+                  verifyRemote: verifyRemote,
+                ),
       );
       check();
       final current = await journal.load(intent.pairId, intent.path);

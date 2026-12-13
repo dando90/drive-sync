@@ -12,9 +12,19 @@ import 'sqlite_download_journal.dart';
 /// of DownloadStage.verifyAndCommit until that contract and the UI explicitly
 /// account for an incomplete file visible at its final name.
 class SqliteNewFilePublication {
-  SqliteNewFilePublication({required this.journal, required this.destination});
+  SqliteNewFilePublication({
+    required this.journal,
+    required NewFileDestination this.destination,
+  });
+
+  /// Only for disposable, explicitly selected test data. SAF may race with
+  /// other applications; this constructor does not make writes atomic.
+  SqliteNewFilePublication.experimental({
+    required this.journal,
+    required this.destination,
+  });
   final SqliteDownloadJournal journal;
-  final NewFileDestination destination;
+  final ExperimentalFileDestination destination;
 
   Future<void> publish({
     required String pairId,
