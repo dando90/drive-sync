@@ -59,6 +59,10 @@ class DriveRecoveryInspector {
     if (finalParent != parent) {
       throw StateError('Percorso Drive cambiato durante la verifica');
     }
+    final finalMatches = await lookup.findByName(parent, parts.last);
+    if (finalMatches.length != 1 || finalMatches.single.id != fileId) {
+      throw StateError('File Drive ambiguo o cambiato durante la verifica');
+    }
     return RecoveredFile(
       id: file.id,
       size: file.size,
