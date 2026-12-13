@@ -138,6 +138,7 @@ void main() {
     'resumes from validated server range and commits after complete stream',
     () async {
       final stage = MemoryStage([1, 2]);
+      final progress = <(int, int)>[];
       final client = MockClient((request) async {
         expect(request.headers['Range'], 'bytes=2-');
         return http.Response.bytes(
@@ -153,9 +154,11 @@ void main() {
         stage: stage,
         networkPermitted: () => true,
         verifyRemote: () async {},
+        onProgress: (received, total) => progress.add((received, total)),
       );
       expect(stage.bytes, [1, 2, 3, 4]);
       expect(stage.committed, isTrue);
+      expect(progress, [(2, 4), (4, 4)]);
     },
   );
   test(

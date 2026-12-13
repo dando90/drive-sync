@@ -185,6 +185,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     setState(() {
       _busy = true;
       _probeMessage = null;
+      _fileProgress = null;
     });
     try {
       if (!permitted()) throw StateError('Trasferimento non consentito');
@@ -257,6 +258,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             buffer: buffer,
             networkPermitted: permitted,
             verifyRemote: verify,
+            onProgress: (received, total) {
+              if (mounted && total > 0) {
+                setState(() => _fileProgress = received / total);
+              }
+            },
           );
         } on InvalidDownloadBuffer {
           await buffer.discard();
@@ -282,7 +288,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _fileProgress = null;
+        });
+      }
     }
   }
 

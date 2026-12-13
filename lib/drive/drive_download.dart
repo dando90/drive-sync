@@ -32,6 +32,7 @@ class DriveDownload {
     required DownloadStage stage,
     required bool Function() networkPermitted,
     required Future<void> Function() verifyRemote,
+    void Function(int received, int total)? onProgress,
   }) => _transfer(
     fileId: fileId,
     expectedSize: expectedSize,
@@ -39,6 +40,7 @@ class DriveDownload {
     sink: stage,
     networkPermitted: networkPermitted,
     verifyRemote: verifyRemote,
+    onProgress: onProgress,
     complete: stage.verifyAndCommit,
   );
 
@@ -51,6 +53,7 @@ class DriveDownload {
     required DownloadBuffer buffer,
     required bool Function() networkPermitted,
     required Future<void> Function() verifyRemote,
+    void Function(int received, int total)? onProgress,
   }) => _transfer(
     fileId: fileId,
     expectedSize: expectedSize,
@@ -58,6 +61,7 @@ class DriveDownload {
     sink: buffer,
     networkPermitted: networkPermitted,
     verifyRemote: verifyRemote,
+    onProgress: onProgress,
     complete: buffer.verifyComplete,
   );
 
@@ -68,6 +72,7 @@ class DriveDownload {
     required DownloadSink sink,
     required bool Function() networkPermitted,
     required Future<void> Function() verifyRemote,
+    required void Function(int received, int total)? onProgress,
     required Future<void> Function({
       required int length,
       required String sha256,
@@ -83,6 +88,8 @@ class DriveDownload {
     if (offset < 0 || offset > expectedSize) {
       throw StateError('File temporaneo non valido');
     }
+    if (!networkPermitted()) throw StateError('Rete non consentita');
+    onProgress?.call(offset, expectedSize);
     Future<void> verifyAndCommit() async {
       if (!networkPermitted()) throw StateError('Rete non consentita');
       await verifyRemote();
@@ -135,6 +142,7 @@ class DriveDownload {
       }
       await sink.append(Uint8List.fromList(chunk));
       received += chunk.length;
+      onProgress?.call(received, expectedSize);
     }
     if (received != expectedSize) throw StateError('Download interrotto');
     await verifyAndCommit();
