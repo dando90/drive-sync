@@ -3,13 +3,46 @@ import 'package:sqflite/sqflite.dart';
 
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
+import '../sync/run_guard.dart';
+import '../sync/recover_published_download.dart';
+import '../ports/download_recovery.dart';
+import 'sqlite_download_journal.dart';
+import 'sqlite_download_recovery.dart';
 
 /// SQLite adapter for verified per-pair baselines. A failed transaction never
 /// replaces the previous snapshot. Only Android is composed for now; the same
 /// database API has desktop adapters that can be selected for future ports.
-class SqliteSyncHistory implements HistoryStore {
+class SqliteSyncHistory implements HistoryStore, DownloadRecoveryStore {
   SqliteSyncHistory(this.database);
   final Database database;
+
+  @override
+  Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
+      (await SqliteDownloadJournal(database).listPending(pairId))
+          .map((row) => PendingDownload(path: row.path, phase: row.phase))
+          .toList(growable: false);
+
+  @override
+  Future<void> recoverPublishedDownload({
+    required String pairId,
+    required String path,
+    required SyncRunGuard guard,
+    required String? Function() currentAccountId,
+    required bool Function() permitted,
+    required Future<RecoveredFile> Function(PublishedDownload) inspectLocal,
+    required Future<RecoveredFile> Function(PublishedDownload) inspectRemote,
+  }) =>
+      SqliteDownloadRecovery(
+        journal: SqliteDownloadJournal(database),
+        guard: guard,
+      ).run(
+        pairId: pairId,
+        path: path,
+        currentAccountId: currentAccountId,
+        permitted: permitted,
+        inspectLocal: inspectLocal,
+        inspectRemote: inspectRemote,
+      );
 
   static Future<SqliteSyncHistory> open() async {
     final directory = await getDatabasesPath();

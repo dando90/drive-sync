@@ -9,10 +9,13 @@ import '../ports/local_folders.dart';
 import '../ports/network_events.dart';
 import '../ports/secret_vault.dart';
 import '../sync/run_guard.dart';
+import '../sync/recover_published_download.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/upload_source.dart';
 import 'android_local_folders.dart';
+import 'android_recovery_inspector.dart';
+import 'android_tree_scanner.dart';
 import 'android_display_awake.dart';
 import 'android_foreground_guard.dart';
 import 'google_drive_sign_in.dart';
@@ -31,6 +34,7 @@ class PlatformServices {
     required this.vault,
     required this.displayAwake,
     this.openDownloadProbeDirectory,
+    this.inspectPublishedLocal,
   });
   final LocalFolders local;
   final NetworkEvents network;
@@ -40,6 +44,8 @@ class PlatformServices {
   final SecretVault vault;
   final DisplayAwake displayAwake;
   final Future<Directory> Function()? openDownloadProbeDirectory;
+  final Future<RecoveredFile> Function(PublishedDownload)?
+  inspectPublishedLocal;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -52,6 +58,9 @@ class PlatformServices {
         vault: PlatformSecretVault(),
         displayAwake: AndroidDisplayAwake(),
         openDownloadProbeDirectory: kDebugMode ? _downloadProbeDirectory : null,
+        inspectPublishedLocal: AndroidRecoveryInspector(
+          AndroidTreeScanner(),
+        ).inspect,
       );
     }
     return PlatformServices(

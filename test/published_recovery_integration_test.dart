@@ -5,7 +5,6 @@ import 'package:drivesync/platform/android_recovery_inspector.dart';
 import 'package:drivesync/platform/android_tree_scanner.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
-import 'package:drivesync/platform/sqlite_download_recovery.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,13 +98,14 @@ void main() {
         ),
         permitted: () => true,
       );
-      final recovery = SqliteDownloadRecovery(
-        journal: journal,
-        guard: MemoryGuard(),
-      );
-      Future<void> runRecovery() => recovery.run(
+      final recoveryStore = SqliteSyncHistory(db);
+      final listed = await recoveryStore.pendingDownloads('pair');
+      expect(listed.single.path, 'file.txt');
+      expect(listed.single.phase, 'published');
+      Future<void> runRecovery() => recoveryStore.recoverPublishedDownload(
         pairId: 'pair',
         path: 'file.txt',
+        guard: MemoryGuard(),
         currentAccountId: () => 'account',
         permitted: () => true,
         inspectLocal: local.inspect,
@@ -116,6 +116,7 @@ void main() {
       expect(await SqliteSyncHistory(db).load('pair'), isEmpty);
       localUri = 'content://provider/document/file';
       await runRecovery();
+      expect(await recoveryStore.pendingDownloads('pair'), isEmpty);
       expect(await journal.load('pair', 'file.txt'), isNull);
       expect(
         (await SqliteSyncHistory(

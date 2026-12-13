@@ -22,10 +22,12 @@ import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
 import '../platform/private_download_stage.dart';
+import '../ports/download_recovery.dart';
 import 'network_gate.dart';
 import 'policy_http_client.dart';
 import 'upload_batch.dart';
 import 'local_error_message.dart';
+import 'recover_published_download.dart';
 import 'empty_directory_upload.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
@@ -120,6 +122,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   String? _runStatusWarning;
   String? _baselineMessage;
   double? _fileProgress;
+  List<PendingDownload> _pendingDownloads = const [];
 
   bool get _allowed => networkAllowed(
     effectivePolicy(widget.defaultNetwork, widget.pair.networkPolicy),
@@ -701,6 +704,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _error = null;
       _result = null;
       _baselineMessage = null;
+      _pendingDownloads = const [];
     });
     HistoryStore? history;
     PolicyHttpClient? client;
@@ -718,6 +722,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!mounted) return;
       final openedHistory = await _services.openHistory();
       history = openedHistory;
+      if (openedHistory is DownloadRecoveryStore) {
+        final pending = await (openedHistory as DownloadRecoveryStore)
+            .pendingDownloads(widget.pair.id);
+        if (pending.isNotEmpty) {
+          if (mounted) setState(() => _pendingDownloads = pending);
+          return;
+        }
+      }
       client = PolicyHttpClient(
         widget.driveClientFactory?.call() ?? http.Client(),
         _gate,
@@ -788,6 +800,103 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     } finally {
       client?.close();
       _previewClient = null;
+      try {
+        await history?.close();
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Errore durante la chiusura dello storico');
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _recoverPublished(PendingDownload item) async {
+    final inspectLocal = _services.inspectPublishedLocal;
+    final account = widget.pair.driveAccountId;
+    if (_busy ||
+        !_foreground ||
+        !_allowed ||
+        inspectLocal == null ||
+        account == null ||
+        _signIn.accountId != account ||
+        item.phase != 'published') {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    HistoryStore? history;
+    PolicyHttpClient? client;
+    bool permitted() =>
+        mounted && _foreground && _allowed && _signIn.accountId == account;
+    try {
+      history = await _services.openHistory();
+      if (history is! DownloadRecoveryStore) {
+        throw StateError('Recupero non disponibile');
+      }
+      client = PolicyHttpClient(
+        widget.driveClientFactory?.call() ?? http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _downloadProbeClient = client;
+      final remote = DriveRecoveryInspector(
+        lookup: DriveLookup(
+          client: client,
+          headers: _signIn.headers,
+          networkPermitted: permitted,
+        ),
+        checksum: DriveChecksumResolver(
+          client: client,
+          headers: _signIn.headers,
+        ),
+        permitted: permitted,
+      );
+      void verifyPair(PublishedDownload record) {
+        if (record.localRoot != widget.pair.localTreeUri ||
+            record.remoteRoot != widget.pair.driveFolderId ||
+            record.accountId != account) {
+          throw StateError('Coppia cambiata');
+        }
+      }
+
+      await (history as DownloadRecoveryStore).recoverPublishedDownload(
+        pairId: widget.pair.id,
+        path: item.path,
+        guard: _services.runGuard,
+        currentAccountId: () => _signIn.accountId,
+        permitted: permitted,
+        inspectLocal: (record) {
+          verifyPair(record);
+          return inspectLocal(record);
+        },
+        inspectRemote: (record) {
+          verifyPair(record);
+          return remote.inspect(record);
+        },
+      );
+      final remaining = await (history as DownloadRecoveryStore)
+          .pendingDownloads(widget.pair.id);
+      if (mounted) {
+        setState(() {
+          _pendingDownloads = remaining;
+          _baselineMessage =
+              'Download verificato e registrato. Calcola di nuovo l’anteprima.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Recupero non completato: controlla rete, account e file, poi riprova. Nessun file è stato modificato.',
+        );
+      }
+    } finally {
+      client?.close();
+      _downloadProbeClient = null;
       try {
         await history?.close();
       } catch (_) {
@@ -1076,6 +1185,30 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             ),
           if (_runStatusWarning != null) Text(_runStatusWarning!),
           if (_baselineMessage != null) Text(_baselineMessage!),
+          if (_pendingDownloads.isNotEmpty) ...[
+            const Text(
+              'Ci sono download interrotti da controllare prima di calcolare l’anteprima. I file potrebbero essere incompleti: non modificarli mentre sono in corso verifiche.',
+            ),
+            for (final pending in _pendingDownloads)
+              ListTile(
+                title: Text(pending.path),
+                subtitle: Text(
+                  pending.phase == 'published'
+                      ? 'File pubblicato: verifica e registra il risultato.'
+                      : 'Download interrotto: recupero automatico non ancora disponibile.',
+                ),
+                trailing:
+                    pending.phase == 'published' &&
+                        _services.inspectPublishedLocal != null
+                    ? TextButton(
+                        onPressed: !_busy && _allowed && _foreground
+                            ? () => _recoverPublished(pending)
+                            : null,
+                        child: const Text('Verifica e recupera'),
+                      )
+                    : null,
+              ),
+          ],
           if (_result != null) ...[
             Text('Operazioni previste: ${_result!.items.length}'),
             const Text(

@@ -1,0 +1,108 @@
+import 'package:drivesync/config/sync_settings.dart';
+import 'package:drivesync/platform/platform_services.dart';
+import 'package:drivesync/ports/download_recovery.dart';
+import 'package:drivesync/sync/recover_published_download.dart';
+import 'package:drivesync/sync/run_guard.dart';
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'download_probe_widget_test.dart' as probe;
+import 'recognize_matching_widget_test.dart' as preview;
+
+class PendingHistory extends preview.PreviewHistory
+    implements DownloadRecoveryStore {
+  final pending = <PendingDownload>[
+    const PendingDownload(path: 'incompleto.txt', phase: 'created'),
+    const PendingDownload(path: 'completo.txt', phase: 'published'),
+  ];
+  @override
+  Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
+      List.of(pending);
+
+  @override
+  Future<void> recoverPublishedDownload({
+    required String pairId,
+    required String path,
+    required SyncRunGuard guard,
+    required String? Function() currentAccountId,
+    required bool Function() permitted,
+    required Future<RecoveredFile> Function(PublishedDownload) inspectLocal,
+    required Future<RecoveredFile> Function(PublishedDownload) inspectRemote,
+  }) async {
+    expect(pairId, 'pair');
+    expect(path, 'completo.txt');
+    expect(currentAccountId(), 'account');
+    expect(permitted(), isTrue);
+    pending.removeWhere((item) => item.path == path);
+  }
+}
+
+void main() {
+  testWidgets(
+    'pending downloads stop preview and published items can be recovered',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final network = preview.PreviewNetwork();
+      addTearDown(network.events.close);
+      final history = PendingHistory();
+      var networkRequests = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SyncPreviewPage(
+            pair: const FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account',
+              direction: SyncDirection.bidirectional,
+            ),
+            defaultNetwork: NetworkPolicy.wifiOnly,
+            services: PlatformServices(
+              local: probe.TestFolders(),
+              network: network,
+              auth: preview.PreviewAuth(),
+              openHistory: () async => history,
+              runGuard: preview.PreviewGuard(),
+              vault: preview.PreviewVault(),
+              displayAwake: probe.TestDisplay(),
+              inspectPublishedLocal: (_) async =>
+                  throw StateError('unexpected'),
+            ),
+            driveClientFactory: () => MockClient((_) async {
+              networkRequests++;
+              throw StateError('unexpected request');
+            }),
+          ),
+        ),
+      );
+      network.events.add(NetworkKind.wifi);
+      await tester.pump();
+      await tester.tap(find.text('Accedi e calcola anteprima'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('download interrotti'), findsOneWidget);
+      expect(find.text('incompleto.txt'), findsOneWidget);
+      expect(find.text('completo.txt'), findsOneWidget);
+      expect(find.text('Operazioni previste:'), findsNothing);
+      expect(networkRequests, 0);
+      final button = find.text('Verifica e recupera');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('completo.txt'), findsNothing);
+      expect(find.text('incompleto.txt'), findsOneWidget);
+      expect(
+        find.textContaining('Download verificato e registrato'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
