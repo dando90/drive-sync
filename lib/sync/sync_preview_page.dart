@@ -175,9 +175,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   static const _downloadProbeMaxBytes = 16 * 1024 * 1024;
 
-  Future<void> _experimentalDownload(
-    String path,
-    PreviewDownload? preview,
+  Future<void> _experimentalDownload(String path, PreviewDownload? preview) =>
+      _experimentalDownloads([(path: path, preview: preview)]);
+
+  Future<void> _experimentalDownloads(
+    List<({String path, PreviewDownload? preview})> items,
   ) async {
     final service = _services.experimentalDownload;
     final account = widget.pair.driveAccountId;
@@ -186,7 +188,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         !_foreground ||
         service == null ||
         account == null ||
-        _signIn.accountId != account) {
+        _signIn.accountId != account ||
+        items.isEmpty ||
+        items.map((item) => item.path).toSet().length != items.length) {
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -219,6 +223,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _fileProgress = null;
     });
     PolicyHttpClient? client;
+    var completed = 0;
+    var currentPath = items.first.path;
     try {
       if (!permitted()) throw StateError('Trasferimento non consentito');
       await _services.displayAwake.setEnabled(true);
@@ -229,33 +235,50 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         widget.pair.networkPolicy,
       );
       _downloadProbeClient = client;
-      await service.run(
-        pair: widget.pair,
-        path: path,
-        preview: preview,
-        auth: _signIn,
-        client: client,
-        permitted: permitted,
-        onProgress: (received, total) {
-          if (mounted && total > 0) {
-            setState(() => _fileProgress = received / total);
-          }
-        },
-      );
+      for (final item in items) {
+        if (!permitted()) throw StateError('Trasferimento non consentito');
+        currentPath = item.path;
+        if (mounted) {
+          setState(() {
+            _uploadProgress =
+                'Download ${completed + 1} di ${items.length}: ${item.path}';
+            _fileProgress = null;
+          });
+        }
+        await service.run(
+          pair: widget.pair,
+          path: item.path,
+          preview: item.preview,
+          auth: _signIn,
+          client: client,
+          permitted: permitted,
+          onProgress: (received, total) {
+            if (mounted && total > 0) {
+              setState(() => _fileProgress = received / total);
+            }
+          },
+        );
+        completed++;
+        if (mounted) {
+          setState(() {
+            _pendingDownloads = _pendingDownloads
+                .where((entry) => entry.path != item.path)
+                .toList();
+          });
+        }
+      }
       if (mounted) {
         setState(() {
-          _pendingDownloads = _pendingDownloads
-              .where((item) => item.path != path)
-              .toList();
-          _baselineMessage =
-              'Download sperimentale verificato: $path. Calcola di nuovo l’anteprima.';
+          _baselineMessage = items.length == 1
+              ? 'Download sperimentale verificato: ${items.single.path}. Calcola di nuovo l’anteprima.'
+              : 'Download sperimentali verificati: $completed. Calcola di nuovo l’anteprima.';
         });
       }
     } catch (_) {
       if (mounted) {
         setState(
           () => _error =
-              'Download sperimentale interrotto per $path. Il file potrebbe essere incompleto o già presente: calcola di nuovo l’anteprima per controllare e riprendere.',
+              'Download sperimentale interrotto per $currentPath. File completati: $completed. Il file potrebbe essere incompleto o già presente: calcola di nuovo l’anteprima per controllare e riprendere.',
         );
       }
     } finally {
@@ -270,6 +293,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         setState(() {
           _busy = false;
           _fileProgress = null;
+          _uploadProgress = null;
         });
       }
     }
@@ -1503,6 +1527,22 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       )
                     : null,
                 child: const Text('Carica tutti i file disponibili'),
+              ),
+            if (_services.experimentalDownload != null &&
+                _result!.items.any((item) => item.newLocalFile != null))
+              FilledButton(
+                onPressed: _allowed && !_busy && _foreground
+                    ? () => _experimentalDownloads(
+                        _result!.items
+                            .where((item) => item.newLocalFile != null)
+                            .map(
+                              (item) =>
+                                  (path: item.path, preview: item.newLocalFile),
+                            )
+                            .toList(),
+                      )
+                    : null,
+                child: const Text('Scarica tutti per prova'),
               ),
             for (final item in _result!.items) ...[
               ListTile(
