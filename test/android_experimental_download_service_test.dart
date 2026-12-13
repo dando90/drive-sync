@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/platform/android_experimental_download.dart';
+import 'package:drivesync/platform/android_download_target.dart';
 import 'package:drivesync/platform/android_experimental_journal_append.dart';
 import 'package:drivesync/platform/android_experimental_journal_create.dart';
 import 'package:drivesync/platform/android_foreground_guard.dart';
@@ -50,12 +51,21 @@ void main() {
     var fileSize = -1;
     var creates = 0;
     var appends = 0;
+    var parentAvailable = false;
+    var targetAppears = false;
     messenger.setMockMethodCallHandler(
       guardChannel,
       (call) async => call.method == 'acquire' ? 'token' : true,
     );
     messenger.setMockMethodCallHandler(folders, (call) async {
       switch (call.method) {
+        case 'inspectDownloadTarget':
+          if (!parentAvailable) throw PlatformException(code: 'parent_missing');
+          return {
+            'parentUri': root,
+            'name': 'file.txt',
+            'exists': fileSize >= 0 || targetAppears,
+          };
         case 'inspectRelativeFile':
           return fileSize < 0
               ? []
@@ -106,6 +116,7 @@ void main() {
       openDirectory: () async => dir,
       openHistory: openHistory,
       scanner: AndroidTreeScanner(channel: folders),
+      targetInspector: AndroidDownloadTargetInspector(channel: folders),
     );
     const pair = FolderPair(
       id: 'pair',
@@ -124,6 +135,24 @@ void main() {
     );
     await expectLater(run(true), throwsA(isA<PlatformException>()));
     var history = await openHistory();
+    expect(
+      await SqliteDownloadJournal(history.database).load('pair', 'file.txt'),
+      isNull,
+    );
+    expect(creates, 0);
+    await history.close();
+    parentAvailable = true;
+    targetAppears = true;
+    await expectLater(run(true), throwsStateError);
+    history = await openHistory();
+    expect(
+      await SqliteDownloadJournal(history.database).load('pair', 'file.txt'),
+      isNull,
+    );
+    await history.close();
+    targetAppears = false;
+    await expectLater(run(true), throwsA(isA<PlatformException>()));
+    history = await openHistory();
     expect(
       (await SqliteDownloadJournal(
         history.database,

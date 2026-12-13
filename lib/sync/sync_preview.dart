@@ -14,6 +14,7 @@ class PreviewItem {
     this.remoteExists = false,
     this.localVersion,
     this.newLocalFile,
+    this.missingLocalParent,
   });
   final String path;
   final SyncAction action;
@@ -21,6 +22,9 @@ class PreviewItem {
   final bool remoteExists;
   final FileVersion? localVersion;
   final PreviewDownload? newLocalFile;
+
+  /// First missing local ancestor, as observed by this preview only.
+  final String? missingLocalParent;
 
   void verifyLocalVersion(FileVersion current) {
     if (localVersion == null ||
@@ -165,6 +169,15 @@ class SyncPreview {
       for (final path in roots)
         PreviewItem(path: path, action: SyncAction.conflict),
     ];
+    String? missingParent(String path) {
+      final parts = path.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        final parent = parts.take(i).join('/');
+        if (!localDirectories.contains(parent)) return parent;
+      }
+      return null;
+    }
+
     for (final path in paths) {
       final action = const SyncPlanner().decide(
         direction: direction,
@@ -191,6 +204,12 @@ class SyncPreview {
             newRemoteFile: candidate,
             remoteExists: remoteFile != null,
             localVersion: candidate ? local[path] : null,
+            missingLocalParent:
+                action == SyncAction.download &&
+                    previous[path] == null &&
+                    local[path] == null
+                ? missingParent(path)
+                : null,
             newLocalFile:
                 action == SyncAction.download &&
                     previous[path] == null &&

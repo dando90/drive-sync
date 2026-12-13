@@ -15,6 +15,7 @@ import '../sync/run_guard.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
 import 'android_experimental_download_destination.dart';
+import 'android_download_target.dart';
 import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
 import 'journaled_new_file_download.dart';
@@ -30,12 +31,15 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
     required this.openDirectory,
     Future<SqliteSyncHistory> Function()? openHistory,
     AndroidTreeScanner? scanner,
+    AndroidDownloadTargetInspector? targetInspector,
   }) : _openHistory = openHistory ?? SqliteSyncHistory.open,
-       _scanner = scanner ?? AndroidTreeScanner();
+       _scanner = scanner ?? AndroidTreeScanner(),
+       _targetInspector = targetInspector ?? AndroidDownloadTargetInspector();
   final SyncRunGuard guard;
   final Future<Directory> Function() openDirectory;
   final Future<SqliteSyncHistory> Function() _openHistory;
   final AndroidTreeScanner _scanner;
+  final AndroidDownloadTargetInspector _targetInspector;
 
   @override
   Future<void> run({
@@ -167,6 +171,7 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
             lease: lease,
             journal: journal,
             scanner: _scanner,
+            targetInspector: _targetInspector,
             permitted: allowed,
           );
         },

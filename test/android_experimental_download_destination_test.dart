@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:drivesync/drive/drive_download.dart';
 import 'package:drivesync/platform/android_experimental_download_destination.dart';
+import 'package:drivesync/platform/android_download_target.dart';
 import 'package:drivesync/platform/android_experimental_journal_append.dart';
 import 'package:drivesync/platform/android_experimental_journal_create.dart';
 import 'package:drivesync/platform/android_foreground_guard.dart';
@@ -77,6 +78,9 @@ void main() {
       var size = -1;
       var appendCalls = 0;
       messenger.setMockMethodCallHandler(foldersChannel, (call) async {
+        if (call.method == 'inspectDownloadTarget') {
+          return {'parentUri': root, 'name': 'file', 'exists': size >= 0};
+        }
         if (call.method == 'inspectRelativeFile') {
           return size < 0
               ? []
@@ -126,6 +130,9 @@ void main() {
         lease: lease,
         journal: journal,
         scanner: AndroidTreeScanner(channel: foldersChannel),
+        targetInspector: AndroidDownloadTargetInspector(
+          channel: foldersChannel,
+        ),
         permitted: () => permitted,
       );
       expect(await destination.inspect(root, 'file'), isNull);
@@ -202,6 +209,8 @@ void main() {
       );
       messenger.setMockMethodCallHandler(foldersChannel, (call) async {
         switch (call.method) {
+          case 'inspectDownloadTarget':
+            return {'parentUri': root, 'name': 'file', 'exists': fileSize >= 0};
           case 'inspectRelativeFile':
             return fileSize < 0
                 ? []
@@ -261,6 +270,9 @@ void main() {
           lease: lease as AndroidRunLease,
           journal: journal,
           scanner: AndroidTreeScanner(channel: foldersChannel),
+          targetInspector: AndroidDownloadTargetInspector(
+            channel: foldersChannel,
+          ),
           permitted: () => true,
         ),
       );

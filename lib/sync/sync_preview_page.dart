@@ -1559,12 +1559,20 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 child: const Text('Carica tutti i file disponibili'),
               ),
             if (_services.experimentalDownload != null &&
-                _result!.items.any((item) => item.newLocalFile != null))
+                _result!.items.any(
+                  (item) =>
+                      item.newLocalFile != null &&
+                      item.missingLocalParent == null,
+                ))
               FilledButton(
                 onPressed: _allowed && !_busy && _foreground
                     ? () => _experimentalDownloads(
                         _result!.items
-                            .where((item) => item.newLocalFile != null)
+                            .where(
+                              (item) =>
+                                  item.newLocalFile != null &&
+                                  item.missingLocalParent == null,
+                            )
                             .map(
                               (item) =>
                                   (path: item.path, preview: item.newLocalFile),
@@ -1572,7 +1580,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                             .toList(),
                       )
                     : null,
-                child: const Text('Scarica tutti per prova'),
+                child: const Text('Scarica tutti i file disponibili per prova'),
               ),
             for (final item in _result!.items) ...[
               ListTile(
@@ -1606,7 +1614,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                     : null,
               ),
               if (item.newLocalFile != null &&
-                  _services.experimentalDownload != null)
+                  _services.experimentalDownload != null &&
+                  item.missingLocalParent != null)
+                Text(
+                  'Crea prima sul telefono la cartella: ${item.missingLocalParent}',
+                ),
+              if (item.newLocalFile != null &&
+                  _services.experimentalDownload != null &&
+                  item.missingLocalParent == null)
                 TextButton(
                   onPressed: _allowed && !_busy && _foreground
                       ? () =>

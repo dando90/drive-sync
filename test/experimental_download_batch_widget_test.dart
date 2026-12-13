@@ -106,7 +106,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Accedi e calcola anteprima'));
       await tester.pumpAndSettle();
-      final batch = find.text('Scarica tutti per prova');
+      final batch = find.text('Scarica tutti i file disponibili per prova');
       await tester.ensureVisible(batch);
       await tester.tap(batch);
       await tester.pumpAndSettle();

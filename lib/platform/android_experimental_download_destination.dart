@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../ports/new_file_destination.dart';
+import 'android_download_target.dart';
 import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
 import 'sqlite_download_journal.dart';
@@ -17,13 +18,15 @@ class AndroidExperimentalDownloadDestination
     required this.journal,
     required this.scanner,
     required this.permitted,
-  });
+    AndroidDownloadTargetInspector? targetInspector,
+  }) : _targetInspector = targetInspector ?? AndroidDownloadTargetInspector();
 
   final String pairId;
   final AndroidRunLease lease;
   final SqliteDownloadJournal journal;
   final AndroidTreeScanner scanner;
   final bool Function() permitted;
+  final AndroidDownloadTargetInspector _targetInspector;
 
   void _check() {
     if (!permitted()) throw StateError('Trasferimento non consentito');
@@ -34,7 +37,14 @@ class AndroidExperimentalDownloadDestination
     _check();
     final file = await scanner.inspectRelativeFileIfPresent(root, path);
     _check();
-    if (file == null) return null;
+    if (file == null) {
+      // The scanner can report an absent nested file even when an ancestor is
+      // missing. Resolve the parent before recording any creation intent.
+      final target = await _targetInspector.inspect(root, path);
+      _check();
+      if (target.exists) throw StateError('Destinazione locale cambiata');
+      return null;
+    }
     return DestinationFile(
       id: file.uri,
       root: root,

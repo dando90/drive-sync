@@ -21,6 +21,41 @@ class History implements SyncHistory {
 
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test('identifies missing local ancestors for new downloads', () async {
+    final preview = SyncPreview(
+      localScan: () async =>
+          const LocalSnapshot(files: [], directories: ['ready']),
+      driveScan: () async => DriveInventoryResult(
+        files: [
+          for (final path in [
+            'root.txt',
+            'ready/ok.txt',
+            'missing/deep/file.txt',
+          ])
+            DriveBinaryFile(
+              id: path,
+              path: path,
+              modifiedAt: DateTime.utc(2025),
+              size: 1,
+              sha256: 'a' * 64,
+            ),
+        ],
+        directories: const ['ready', 'missing', 'missing/deep'],
+        unsupported: const [],
+      ),
+      checksum: (_, __) async => 'a' * 64,
+      history: History(),
+    );
+    final result = await preview.inspect(
+      pairId: 'pair',
+      direction: SyncDirection.cloudToLocal,
+      networkPermitted: () => true,
+    );
+    final items = {for (final item in result.items) item.path: item};
+    expect(items['root.txt']!.missingLocalParent, isNull);
+    expect(items['ready/ok.txt']!.missingLocalParent, isNull);
+    expect(items['missing/deep/file.txt']!.missingLocalParent, 'missing');
+  });
   test('binds only untracked downloads to the verified Drive file', () async {
     final remoteTime = DateTime.utc(2026);
     final history = History()
