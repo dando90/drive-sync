@@ -16,11 +16,14 @@ import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
 import 'android_experimental_download_destination.dart';
 import 'android_download_target.dart';
+import 'android_directory_target_inspector.dart';
+import 'android_experimental_directory_creation.dart';
 import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
 import 'journaled_new_file_download.dart';
 import 'private_download_stage.dart';
 import 'sqlite_download_journal.dart';
+import 'sqlite_local_directory_journal.dart';
 import 'sqlite_sync_history.dart';
 
 /// Debug-only: intended solely for explicitly selected disposable test data.
@@ -32,14 +35,18 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
     Future<SqliteSyncHistory> Function()? openHistory,
     AndroidTreeScanner? scanner,
     AndroidDownloadTargetInspector? targetInspector,
+    AndroidDirectoryTargetInspector? directoryInspector,
   }) : _openHistory = openHistory ?? SqliteSyncHistory.open,
        _scanner = scanner ?? AndroidTreeScanner(),
-       _targetInspector = targetInspector ?? AndroidDownloadTargetInspector();
+       _targetInspector = targetInspector ?? AndroidDownloadTargetInspector(),
+       _directoryInspector =
+           directoryInspector ?? AndroidDirectoryTargetInspector();
   final SyncRunGuard guard;
   final Future<Directory> Function() openDirectory;
   final Future<SqliteSyncHistory> Function() _openHistory;
   final AndroidTreeScanner _scanner;
   final AndroidDownloadTargetInspector _targetInspector;
+  final AndroidDirectoryTargetInspector _directoryInspector;
 
   @override
   Future<void> run({
@@ -158,6 +165,30 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
           modifiedAt: source.modifiedAt,
         ),
       );
+      // Only a new transfer may create parent directories. An interrupted
+      // transfer already has its own recovery record and must be reconciled.
+      if (existing == null) {
+        final parts = path.split('/');
+        final creator = AndroidExperimentalDirectoryCreation(
+          guard: guard,
+          journal: SqliteLocalDirectoryJournal(history.database),
+          inspector: _directoryInspector,
+        );
+        for (var i = 1; i < parts.length; i++) {
+          if (!allowed()) throw StateError('Operazione non consentita');
+          await creator.run(
+            intent: LocalDirectoryCreation(
+              pairId: pair.id,
+              path: parts.take(i).join('/'),
+              rootId: pair.localTreeUri,
+              operationId: newFolderPairId(),
+              phase: 'creating',
+            ),
+            permitted: allowed,
+            verifySource: verifyRemote,
+          );
+        }
+      }
       await JournaledNewFileDownload.experimental(
         guard: guard,
         journal: journal,

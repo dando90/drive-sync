@@ -199,7 +199,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       builder: (context) => AlertDialog(
         title: const Text('Download sperimentale'),
         content: const Text(
-          'Usa solo una coppia di cartelle dedicata alle prove, senza file personali. Un file incompleto può essere visibile durante il trasferimento. Non modificare la cartella con altre app e mantieni DriveSync in primo piano. Le sottocartelle di destinazione devono già esistere.',
+          'Usa solo una coppia di cartelle dedicata alle prove, senza file personali. Un file incompleto può essere visibile durante il trasferimento. Non modificare la cartella con altre app e mantieni DriveSync in primo piano. Le sottocartelle necessarie possono essere create sul telefono.',
         ),
         actions: [
           TextButton(
@@ -1673,20 +1673,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 child: const Text('Carica tutti i file disponibili'),
               ),
             if (_services.experimentalDownload != null &&
-                _result!.items.any(
-                  (item) =>
-                      item.newLocalFile != null &&
-                      item.missingLocalParent == null,
-                ))
+                _result!.items.any((item) => item.newLocalFile != null))
               FilledButton(
                 onPressed: _allowed && !_busy && _foreground
                     ? () => _experimentalDownloads(
                         _result!.items
-                            .where(
-                              (item) =>
-                                  item.newLocalFile != null &&
-                                  item.missingLocalParent == null,
-                            )
+                            .where((item) => item.newLocalFile != null)
                             .map(
                               (item) =>
                                   (path: item.path, preview: item.newLocalFile),
@@ -1731,11 +1723,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                   _services.experimentalDownload != null &&
                   item.missingLocalParent != null)
                 Text(
-                  'Crea prima sul telefono la cartella: ${item.missingLocalParent}',
+                  'Sarà creata sul telefono la cartella: ${item.missingLocalParent}',
                 ),
               if (item.newLocalFile != null &&
-                  _services.experimentalDownload != null &&
-                  item.missingLocalParent == null)
+                  _services.experimentalDownload != null)
                 TextButton(
                   onPressed: _allowed && !_busy && _foreground
                       ? () =>
