@@ -15,6 +15,23 @@ void main() {
   );
   tearDown(() => SharedPreferencesAsyncPlatform.instance = null);
 
+  test(
+    'unfinished operation shows its last saved count without claiming success',
+    () {
+      final label = manualRunLabel(
+        ManualRunSummary(
+          kind: ManualRunKind.downloadFiles,
+          state: ManualRunState.inProgress,
+          startedAt: DateTime.utc(2025),
+          total: 3,
+          completed: 1,
+        ),
+      );
+      expect(label, contains('ultimo conteggio salvato (1/3 file)'));
+      expect(label, contains('Esito non ancora disponibile'));
+    },
+  );
+
   testWidgets('changing direction gives the pair a fresh baseline identity', (
     tester,
   ) async {

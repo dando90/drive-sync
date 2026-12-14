@@ -23,6 +23,8 @@ class UploadBatch {
     required bool Function() permitted,
     required Future<bool> Function(PreviewItem) upload,
     void Function(int completed, int total, String path)? onProgress,
+    Future<void> Function(int completed, int total, bool cleanupPending)?
+    onCompleted,
   }) async {
     final candidates = items
         .where((item) => item.newRemoteFile)
@@ -56,6 +58,13 @@ class UploadBatch {
           failedPath: item.path,
           error: error,
         );
+      }
+      // This callback records display-only progress. A failure to persist it
+      // must not turn a verified upload into a failed transfer or repeat it.
+      try {
+        await onCompleted?.call(completed, candidates.length, cleanupPending);
+      } catch (_) {
+        // The transactional upload history remains the source of truth.
       }
     }
     return UploadBatchResult(

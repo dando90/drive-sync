@@ -272,6 +272,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           },
         );
         completed++;
+        await _saveManualRun(
+          ManualRunSummary(
+            kind: ManualRunKind.downloadFiles,
+            state: ManualRunState.inProgress,
+            startedAt: startedAt,
+            total: items.length,
+            completed: completed,
+          ),
+        );
         if (mounted) {
           setState(() {
             _pendingDownloads = _pendingDownloads
@@ -594,6 +603,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         items: items,
         permitted: () => mounted && _foreground && _allowed,
         upload: _uploadOne,
+        onCompleted: (done, count, pending) => _saveManualRun(
+          ManualRunSummary(
+            kind: ManualRunKind.uploadFiles,
+            state: ManualRunState.inProgress,
+            startedAt: startedAt,
+            total: count,
+            completed: done,
+            cleanupPending: pending,
+          ),
+        ),
         onProgress: (completed, total, path) {
           if (mounted) {
             setState(() {
@@ -885,6 +904,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           },
         );
         completed++;
+        await _saveManualRun(
+          ManualRunSummary(
+            kind: ManualRunKind.createDirectories,
+            state: ManualRunState.inProgress,
+            startedAt: startedAt,
+            total: paths.length,
+            completed: completed,
+          ),
+        );
       }
       state = ManualRunState.completed;
       if (mounted) {

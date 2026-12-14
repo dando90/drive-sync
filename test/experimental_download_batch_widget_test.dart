@@ -21,6 +21,7 @@ import 'recognize_matching_widget_test.dart' as preview;
 
 class InterruptedDownloads extends Fake implements ExperimentalDownload {
   final paths = <String>[];
+  ManualRunSummary? summaryAtSecond;
   @override
   Future<void> run({
     required FolderPair pair,
@@ -33,7 +34,10 @@ class InterruptedDownloads extends Fake implements ExperimentalDownload {
   }) async {
     expect(permitted(), isTrue);
     paths.add(path);
-    if (paths.length == 2) throw StateError('interrupted');
+    if (paths.length == 2) {
+      summaryAtSecond = await ManualRunRepository().load(pair.id);
+      throw StateError('interrupted');
+    }
   }
 }
 
@@ -218,6 +222,9 @@ void main() {
       await tester.tap(find.text('Continua la prova'));
       await tester.pumpAndSettle();
       expect(downloads.paths, ['a.txt', 'b.txt']);
+      expect(downloads.summaryAtSecond!.state, ManualRunState.inProgress);
+      expect(downloads.summaryAtSecond!.completed, 1);
+      expect(downloads.summaryAtSecond!.total, 3);
       expect(find.textContaining('File completati: 1'), findsOneWidget);
       expect(find.textContaining('b.txt'), findsOneWidget);
       final summary = await ManualRunRepository().load('pair');

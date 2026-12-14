@@ -64,7 +64,7 @@ String manualRunLabel(ManualRunSummary summary) {
   };
   return switch (summary.state) {
     ManualRunState.inProgress =>
-      '$label: ${masculine ? 'avviato' : 'avviata'} il $date, esito non ancora disponibile.',
+      '$label: ${masculine ? 'avviato' : 'avviata'} il $date, ultimo conteggio salvato ($count). Esito non ancora disponibile: ricalcola l’anteprima per verificare.${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
     ManualRunState.completed =>
       '$label: ${masculine ? 'completato' : 'completata'} ($count), $date.${summary.cleanupPending ? ' Alcuni dati temporanei non sono stati rimossi.' : ''}',
     ManualRunState.interrupted =>

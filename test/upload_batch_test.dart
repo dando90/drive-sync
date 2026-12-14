@@ -46,6 +46,29 @@ void main() {
     expect(result.failedPath, 'b');
     expect(result.error, isA<StateError>());
   });
+  test('records each verified upload before starting the next one', () async {
+    final events = <String>[];
+    final result = await const UploadBatch().run(
+      items: [item('a'), item('b')],
+      permitted: () => true,
+      upload: (entry) async {
+        events.add('upload:${entry.path}');
+        return entry.path == 'a';
+      },
+      onCompleted: (done, total, pending) async {
+        events.add('saved:$done/$total:$pending');
+        if (done == 1) throw StateError('informational status unavailable');
+      },
+    );
+    expect(events, [
+      'upload:a',
+      'saved:1/2:true',
+      'upload:b',
+      'saved:2/2:true',
+    ]);
+    expect(result.completed, 2);
+    expect(result.error, isNull);
+  });
   test('stops before next file when network or foreground is lost', () async {
     var allowed = true;
     final calls = <String>[];
