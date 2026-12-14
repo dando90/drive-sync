@@ -56,6 +56,42 @@ void main() {
     );
   });
 
+  test('timestamp-only changes never win over content changes', () {
+    final touched = FileVersion(
+      fingerprint: old.fingerprint,
+      modifiedAt: DateTime.utc(2026),
+    );
+    for (final direction in SyncDirection.values) {
+      expect(
+        planner.decide(
+          direction: direction,
+          local: touched,
+          cloud: newer,
+          previous: baseline,
+        ),
+        SyncAction.conflict,
+      );
+      expect(
+        planner.decide(
+          direction: direction,
+          local: newer,
+          cloud: touched,
+          previous: baseline,
+        ),
+        SyncAction.conflict,
+      );
+      expect(
+        planner.decide(
+          direction: direction,
+          local: touched,
+          cloud: old,
+          previous: baseline,
+        ),
+        SyncAction.none,
+      );
+    }
+  });
+
   test('prima sincronizzazione non elimina i file nella destinazione', () {
     expect(
       planner.decide(

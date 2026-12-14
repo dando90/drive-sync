@@ -81,6 +81,20 @@ class SyncPlanner {
         !_same(previous.local, previous.cloud)) {
       return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
     }
+    // A timestamp-only change does not establish a new content version.
+    // If the other side has different content, ordering those timestamps
+    // could overwrite the only edited copy; require explicit review instead.
+    final localMetadataOnly =
+        local != null && localChanged && _same(local, previous.local);
+    final cloudMetadataOnly =
+        cloud != null && cloudChanged && _same(cloud, previous.cloud);
+    if (local != null &&
+        cloud != null &&
+        !_same(local, cloud) &&
+        ((localMetadataOnly && cloudChanged) ||
+            (cloudMetadataOnly && localChanged))) {
+      return SyncAction.conflict;
+    }
     if (direction == SyncDirection.localToCloud) {
       if (!localChanged) return SyncAction.none;
       if (local == null) {

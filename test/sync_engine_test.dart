@@ -123,6 +123,31 @@ void main() {
   });
 
   test(
+    'does not overwrite a content edit with a newer timestamp-only change',
+    () async {
+      local.files['a'] = 'original';
+      cloud.files['a'] = 'original';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      local.modified['a'] = DateTime.utc(2026);
+      cloud.files['a'] = 'edited';
+      cloud.modified['a'] = DateTime.utc(2025);
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(report.conflicts, contains('a'));
+      expect(local.files['a'], 'original');
+      expect(cloud.files['a'], 'edited');
+      expect(history.histories['1']!['a']!.cloud!.fingerprint, 'original');
+    },
+  );
+
+  test(
     'a timestamp-only change prevents a concurrent propagated deletion',
     () async {
       local.files['a'] = 'original';
