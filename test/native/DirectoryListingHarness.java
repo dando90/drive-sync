@@ -29,6 +29,22 @@ public final class DirectoryListingHarness {
         changedFlags.add("1", "a", "file", 1);
         changedFlags.add("2", "b", "folder", 0);
         check(!original.sameContents(changedFlags), "Partial or virtual flag change ignored");
+        DirectoryListing version = new DirectoryListing();
+        version.add("1", "a", "file", 0, 10L, 123L);
+        DirectoryListing sameVersion = new DirectoryListing();
+        sameVersion.add("1", "a", "file", 0, 10L, 123L);
+        check(version.sameContents(sameVersion), "Unchanged metadata rejected");
+        DirectoryListing changedSize = new DirectoryListing();
+        changedSize.add("1", "a", "file", 0, 11L, 123L);
+        check(!version.sameContents(changedSize), "Size change ignored");
+        DirectoryListing changedTime = new DirectoryListing();
+        changedTime.add("1", "a", "file", 0, 10L, 124L);
+        check(!version.sameContents(changedTime), "Timestamp change ignored");
+        check(!version.sameContents(listing("1", "a", "file")), "Missing metadata ignored");
+        try {
+            new DirectoryListing().add("1", "a", "file", 0, 10L, null);
+            throw new AssertionError("Partial metadata accepted");
+        } catch (IllegalArgumentException expected) { }
         rejects("1", "a", "file", "2", "a", "folder");
         rejects("1", "a", "file", "1", "b", "file");
         rejects("1", "../bad", "file");

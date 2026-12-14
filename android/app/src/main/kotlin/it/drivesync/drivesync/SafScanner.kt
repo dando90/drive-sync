@@ -54,7 +54,15 @@ class SafScanner(private val resolver: ContentResolver) {
                     val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
                     check(flagsIndex >= 0 && !rows.isNull(flagsIndex)) { "Metadati documento incompleti: $path" }
                     val flags = rows.getInt(flagsIndex)
-                    entries.add(id, name, mime, contentFlags(flags))
+                    val inspectFile = mime != DocumentsContract.Document.MIME_TYPE_DIR &&
+                        (targetFile == null || path == targetFile)
+                    if (inspectFile) {
+                        entries.add(id, name, mime, contentFlags(flags),
+                            rows.requiredLong(DocumentsContract.Document.COLUMN_SIZE),
+                            rows.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED))
+                    } else {
+                        entries.add(id, name, mime, contentFlags(flags))
+                    }
                     if (targetFile != null && path != targetFile && !targetFile.startsWith("$path/")) continue
                     check(flags and DocumentsContract.Document.FLAG_PARTIAL == 0) { "Documento parziale: $path" }
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -104,20 +112,22 @@ class SafScanner(private val resolver: ContentResolver) {
         }
         for (directory in scanned.asReversed()) verifyDirectory(tree, directory)
         for (directory in scanned.asReversed()) {
-            verifyListing(tree, directory, listings.getValue(directory.id))
+            verifyListing(tree, directory, listings.getValue(directory.id), targetFile)
         }
         if (targetFile != null && !allowMissing) check(result.size == 1) { "File locale non trovato" }
         return result
     }
 
     /** Recheck each parent listing to detect entries added, removed or moved. */
-    private fun verifyListing(tree: Uri, directory: Directory, expected: DirectoryListing) {
+    private fun verifyListing(tree: Uri, directory: Directory, expected: DirectoryListing, targetFile: String?) {
         val actual = DirectoryListing()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_FLAGS)
+            DocumentsContract.Document.COLUMN_FLAGS,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         val cursor = resolver.query(children, columns, null, null, null)
             ?: throw IllegalStateException("Cartella locale non disponibile")
         cursor.use { rows ->
@@ -128,7 +138,15 @@ class SafScanner(private val resolver: ContentResolver) {
                 val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val flagsIndex = rows.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
                 check(flagsIndex >= 0 && !rows.isNull(flagsIndex)) { "Metadati documento incompleti" }
-                actual.add(id, name, mime, contentFlags(rows.getInt(flagsIndex)))
+                val flags = contentFlags(rows.getInt(flagsIndex))
+                val path = directory.prefix + name
+                if (mime != DocumentsContract.Document.MIME_TYPE_DIR && (targetFile == null || path == targetFile)) {
+                    actual.add(id, name, mime, flags,
+                        rows.requiredLong(DocumentsContract.Document.COLUMN_SIZE),
+                        rows.requiredLong(DocumentsContract.Document.COLUMN_LAST_MODIFIED))
+                } else {
+                    actual.add(id, name, mime, flags)
+                }
             }
             rows.requireComplete()
         }
