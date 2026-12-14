@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drivesync/config/sync_settings.dart';
@@ -22,6 +23,8 @@ import 'recognize_matching_widget_test.dart' as preview;
 class InterruptedDownloads extends Fake implements ExperimentalDownload {
   final paths = <String>[];
   ManualRunSummary? summaryAtSecond;
+  Completer<void>? releaseSecond;
+  bool? permittedAfterStop;
   @override
   Future<void> run({
     required FolderPair pair,
@@ -36,6 +39,10 @@ class InterruptedDownloads extends Fake implements ExperimentalDownload {
     paths.add(path);
     if (paths.length == 2) {
       summaryAtSecond = await ManualRunRepository().load(pair.id);
+      if (releaseSecond != null) {
+        await releaseSecond!.future;
+        permittedAfterStop = permitted();
+      }
       throw StateError('interrupted');
     }
   }
@@ -152,87 +159,106 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets(
-    'batch stops after an interrupted file and reports completed count',
-    (tester) async {
-      tester.view.physicalSize = const Size(800, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      SharedPreferences.setMockInitialValues({});
-      final network = preview.PreviewNetwork();
-      addTearDown(network.events.close);
-      final downloads = InterruptedDownloads();
-      final files = ['a.txt', 'b.txt', 'c.txt']
-          .map(
-            (name) => {
-              'id': name.replaceAll('.', '_'),
-              'name': name,
-              'mimeType': 'text/plain',
-              'modifiedTime': '2025-01-01T00:00:00Z',
-              'size': '1',
-              'sha256Checksum': 'a' * 64,
-            },
-          )
-          .toList();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SyncPreviewPage(
-            pair: const FolderPair(
-              id: 'pair',
-              localTreeUri: 'local',
-              driveFolderId: 'drive',
-              driveAccountId: 'account',
-              direction: SyncDirection.bidirectional,
+  for (final stop in [false, true]) {
+    testWidgets(
+      'batch stops after an interrupted file and reports completed count: user stop $stop',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        SharedPreferences.setMockInitialValues({});
+        final network = preview.PreviewNetwork();
+        addTearDown(network.events.close);
+        final downloads = InterruptedDownloads();
+        if (stop) downloads.releaseSecond = Completer<void>();
+        final files = ['a.txt', 'b.txt', 'c.txt']
+            .map(
+              (name) => {
+                'id': name.replaceAll('.', '_'),
+                'name': name,
+                'mimeType': 'text/plain',
+                'modifiedTime': '2025-01-01T00:00:00Z',
+                'size': '1',
+                'sha256Checksum': 'a' * 64,
+              },
+            )
+            .toList();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SyncPreviewPage(
+              pair: const FolderPair(
+                id: 'pair',
+                localTreeUri: 'local',
+                driveFolderId: 'drive',
+                driveAccountId: 'account',
+                direction: SyncDirection.bidirectional,
+              ),
+              defaultNetwork: NetworkPolicy.wifiOnly,
+              services: PlatformServices(
+                local: probe.TestFolders()..empty = true,
+                network: network,
+                auth: preview.PreviewAuth(),
+                openHistory: () async => preview.PreviewHistory(),
+                runGuard: preview.PreviewGuard(),
+                vault: preview.PreviewVault(),
+                displayAwake: probe.TestDisplay(),
+                experimentalDownload: downloads,
+              ),
+              driveClientFactory: () => MockClient((request) async {
+                if (request.url.path == '/drive/v3/files/drive') {
+                  return http.Response(
+                    '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                    200,
+                  );
+                }
+                if (request.url.path == '/drive/v3/files') {
+                  return http.Response(jsonEncode({'files': files}), 200);
+                }
+                throw StateError('unexpected request');
+              }),
             ),
-            defaultNetwork: NetworkPolicy.wifiOnly,
-            services: PlatformServices(
-              local: probe.TestFolders()..empty = true,
-              network: network,
-              auth: preview.PreviewAuth(),
-              openHistory: () async => preview.PreviewHistory(),
-              runGuard: preview.PreviewGuard(),
-              vault: preview.PreviewVault(),
-              displayAwake: probe.TestDisplay(),
-              experimentalDownload: downloads,
-            ),
-            driveClientFactory: () => MockClient((request) async {
-              if (request.url.path == '/drive/v3/files/drive') {
-                return http.Response(
-                  '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
-                  200,
-                );
-              }
-              if (request.url.path == '/drive/v3/files') {
-                return http.Response(jsonEncode({'files': files}), 200);
-              }
-              throw StateError('unexpected request');
-            }),
           ),
-        ),
-      );
-      network.events.add(NetworkKind.wifi);
-      await tester.pump();
-      await tester.tap(find.text('Accedi e calcola anteprima'));
-      await tester.pumpAndSettle();
-      final batch = find.text('Scarica tutti i file disponibili per prova');
-      await tester.ensureVisible(batch);
-      await tester.tap(batch);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continua la prova'));
-      await tester.pumpAndSettle();
-      expect(downloads.paths, ['a.txt', 'b.txt']);
-      expect(downloads.summaryAtSecond!.state, ManualRunState.inProgress);
-      expect(downloads.summaryAtSecond!.completed, 1);
-      expect(downloads.summaryAtSecond!.total, 3);
-      expect(find.textContaining('File completati: 1'), findsOneWidget);
-      expect(find.textContaining('b.txt'), findsOneWidget);
-      final summary = await ManualRunRepository().load('pair');
-      expect(summary!.kind, ManualRunKind.downloadFiles);
-      expect(summary.state, ManualRunState.interrupted);
-      expect(summary.completed, 1);
-      expect(summary.total, 3);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+        );
+        network.events.add(NetworkKind.wifi);
+        await tester.pump();
+        await tester.tap(find.text('Accedi e calcola anteprima'));
+        await tester.pumpAndSettle();
+        final batch = find.text('Scarica tutti i file disponibili per prova');
+        await tester.ensureVisible(batch);
+        await tester.tap(batch);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continua la prova'));
+        if (stop) {
+          for (var i = 0; i < 50 && downloads.paths.length < 2; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          expect(downloads.paths, ['a.txt', 'b.txt']);
+          final button = find.text('Interrompi trasferimento');
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pump();
+          expect(find.text('Interruzione in corso…'), findsOneWidget);
+          downloads.releaseSecond!.complete();
+        }
+        await tester.pumpAndSettle();
+        expect(downloads.paths, ['a.txt', 'b.txt']);
+        if (stop) {
+          expect(downloads.permittedAfterStop, isFalse);
+          expect(find.textContaining('Interruzione richiesta'), findsOneWidget);
+        }
+        expect(downloads.summaryAtSecond!.state, ManualRunState.inProgress);
+        expect(downloads.summaryAtSecond!.completed, 1);
+        expect(downloads.summaryAtSecond!.total, 3);
+        expect(find.textContaining('File completati: 1'), findsOneWidget);
+        expect(find.textContaining('b.txt'), findsOneWidget);
+        final summary = await ManualRunRepository().load('pair');
+        expect(summary!.kind, ManualRunKind.downloadFiles);
+        expect(summary.state, ManualRunState.interrupted);
+        expect(summary.completed, 1);
+        expect(summary.total, 3);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

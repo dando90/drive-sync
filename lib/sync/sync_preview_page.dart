@@ -122,6 +122,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   bool _busy = false;
   bool _uploading = false;
   bool _interruptedByBackground = false;
+  bool _transferCancellable = false;
+  bool _stopRequested = false;
   String? _uploadProgress;
   String? _probeMessage;
   String? _runStatusWarning;
@@ -176,6 +178,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   static const _downloadProbeMaxBytes = 16 * 1024 * 1024;
 
+  void _stopTransfer() {
+    if (!_transferCancellable || _stopRequested) return;
+    setState(() => _stopRequested = true);
+    // Closing asks the HTTP client to abort. Mutating requests keep their
+    // guards until the underlying client settles, so a late write is not
+    // mistaken for a safely finished cancellation.
+    _uploadClient?.close();
+    _downloadProbeClient?.close();
+  }
+
   Future<void> _experimentalDownload(String path, PreviewDownload? preview) =>
       _experimentalDownloads([(path: path, preview: preview)]);
 
@@ -215,9 +227,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     );
     if (confirmed != true || !mounted) return;
     bool permitted() =>
-        mounted && _foreground && _allowed && _signIn.accountId == account;
+        mounted &&
+        !_stopRequested &&
+        _foreground &&
+        _allowed &&
+        _signIn.accountId == account;
     setState(() {
       _busy = true;
+      _transferCancellable = true;
+      _stopRequested = false;
       _error = null;
       _result = null;
       _baselineMessage = null;
@@ -307,7 +325,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(
           () => _error =
-              'Download sperimentale interrotto per $currentPath. File completati: $completed. Il file potrebbe essere incompleto o già presente: calcola di nuovo l’anteprima per controllare e riprendere.',
+              '${_stopRequested ? 'Interruzione richiesta' : 'Download sperimentale interrotto'} per $currentPath. File completati: $completed. Il file potrebbe essere incompleto o già presente: calcola di nuovo l’anteprima per controllare e riprendere.',
         );
       }
     } finally {
@@ -332,6 +350,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(() {
           _busy = false;
+          _transferCancellable = false;
+          _stopRequested = false;
           _fileProgress = null;
           _uploadProgress = null;
         });
@@ -581,6 +601,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     var cleanupPending = false;
     setState(() {
       _busy = true;
+      _transferCancellable = true;
+      _stopRequested = false;
       _error = null;
       _uploadProgress = null;
       _fileProgress = null;
@@ -601,7 +623,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!mounted || !_foreground) throw StateError('App non attiva');
       final result = await const UploadBatch().run(
         items: items,
-        permitted: () => mounted && _foreground && _allowed,
+        permitted: () => mounted && !_stopRequested && _foreground && _allowed,
         upload: _uploadOne,
         onCompleted: (done, count, pending) => _saveManualRun(
           ManualRunSummary(
@@ -642,6 +664,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               : '';
           _error = result.failedPath == null
               ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
+              : _stopRequested
+              ? 'Interruzione richiesta. File completati: ${result.completed}. Ricalcola l’anteprima per verificare e riprendere.$cleanup'
               : _interruptedByBackground
               ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. File completati: ${result.completed}. Riapri l’app e ricalcola l’anteprima per riprendere.$cleanup'
               : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
@@ -657,7 +681,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(() {
           _result = null;
-          _error = _interruptedByBackground
+          _error = _stopRequested
+              ? 'Interruzione richiesta. Ricalcola l’anteprima per verificare e riprendere.'
+              : _interruptedByBackground
               ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. Riapri l’app e ricalcola l’anteprima per riprendere.'
               : 'Caricamento interrotto: ${uploadErrorMessage(error)}';
         });
@@ -685,6 +711,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (mounted) {
         setState(() {
           _busy = false;
+          _transferCancellable = false;
+          _stopRequested = false;
           _uploadProgress = null;
           _fileProgress = null;
         });
@@ -708,7 +736,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         item.path,
         expected,
       );
-      if (!_allowed || !_foreground || !mounted) {
+      if (!_allowed || !_foreground || !mounted || _stopRequested) {
         throw StateError('Trasferimento interrotto');
       }
       client = PolicyHttpClient(
@@ -720,7 +748,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _uploadClient = client;
       history = await _services.openHistory();
       bool permitted() =>
-          mounted && _foreground && _allowed && _signIn.accountId == account;
+          mounted &&
+          !_stopRequested &&
+          _foreground &&
+          _allowed &&
+          _signIn.accountId == account;
       final sessions = SecureUploadSessions(vault: _services.vault);
       final lookup = DriveLookup(
         client: client,
@@ -1685,6 +1717,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             child: const Text('Accedi e calcola anteprima'),
           ),
           if (_busy) const LinearProgressIndicator(),
+          if (_transferCancellable)
+            TextButton(
+              onPressed: _stopRequested ? null : _stopTransfer,
+              child: Text(
+                _stopRequested
+                    ? 'Interruzione in corso…'
+                    : 'Interrompi trasferimento',
+              ),
+            ),
           if (_uploadProgress != null) Text(_uploadProgress!),
           if (_fileProgress != null)
             Text('File corrente: ${(_fileProgress! * 100).round()}%'),
