@@ -8,6 +8,7 @@ import '../drive/drive_download.dart';
 import '../drive/drive_download_source_verifier.dart';
 import '../drive/drive_folder_path.dart';
 import '../drive/drive_lookup.dart';
+import '../drive/drive_inventory.dart';
 import '../drive/drive_recovery_inspector.dart';
 import '../ports/drive_auth.dart';
 import '../ports/experimental_download.dart';
@@ -47,6 +48,81 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
   final AndroidTreeScanner _scanner;
   final AndroidDownloadTargetInspector _targetInspector;
   final AndroidDirectoryTargetInspector _directoryInspector;
+
+  @override
+  Future<void> createEmptyDirectory({
+    required FolderPair pair,
+    required String path,
+    required DriveAuth auth,
+    required http.Client client,
+    required bool Function() permitted,
+  }) async {
+    final account = pair.driveAccountId;
+    bool allowed() => permitted() && auth.accountId == account;
+    if (account == null || !allowed()) {
+      throw StateError('Account o rete non consentiti');
+    }
+    final parts = path.split('/');
+    if (path.contains(r'\') ||
+        parts.any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso cartella non valido');
+    }
+    final lookup = DriveLookup(
+      client: client,
+      headers: auth.headers,
+      networkPermitted: allowed,
+    );
+    final resolver = DriveFolderPath(lookup);
+    final source = await resolver.resolveVerified(
+      rootId: pair.driveFolderId,
+      relativePath: path,
+      networkPermitted: allowed,
+    );
+    if (source == null) throw StateError('Cartella Drive non disponibile');
+    Future<void> verifySource() async {
+      final current = await resolver.resolveVerified(
+        rootId: pair.driveFolderId,
+        relativePath: path,
+        networkPermitted: allowed,
+      );
+      if (current != source) throw StateError('Cartella Drive cambiata');
+      final contents = await DriveInventory(
+        client: client,
+        headers: auth.headers,
+        networkPermitted: allowed,
+      ).scan(source);
+      if (contents.files.isNotEmpty ||
+          contents.directories.isNotEmpty ||
+          contents.unsupported.isNotEmpty) {
+        throw StateError('La cartella Drive non è più vuota');
+      }
+    }
+
+    final history = await _openHistory();
+    try {
+      final creator = AndroidExperimentalDirectoryCreation(
+        guard: guard,
+        journal: SqliteLocalDirectoryJournal(history.database),
+        inspector: _directoryInspector,
+      );
+      for (var i = 1; i <= parts.length; i++) {
+        if (!allowed()) throw StateError('Operazione non consentita');
+        await creator.run(
+          intent: LocalDirectoryCreation(
+            pairId: pair.id,
+            path: parts.take(i).join('/'),
+            rootId: pair.localTreeUri,
+            operationId: newFolderPairId(),
+            phase: 'creating',
+          ),
+          permitted: allowed,
+          verifySource: verifySource,
+        );
+      }
+    } finally {
+      await history.close();
+    }
+  }
 
   @override
   Future<void> run({

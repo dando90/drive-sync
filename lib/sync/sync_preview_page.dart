@@ -330,6 +330,107 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _createExperimentalEmptyDirectories(List<String> paths) async {
+    final service = _services.experimentalDownload;
+    final account = widget.pair.driveAccountId;
+    if (_busy ||
+        !_allowed ||
+        !_foreground ||
+        service == null ||
+        account == null ||
+        _signIn.accountId != account ||
+        paths.isEmpty) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Crea cartelle di prova'),
+        content: const Text(
+          'Usa solo cartelle dedicate alle prove, senza dati personali. Le cartelle vuote su Drive saranno create sul telefono. Non modificarle con altre app durante la prova.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continua la prova'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    bool allowed() =>
+        mounted && _foreground && _allowed && _signIn.accountId == account;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+      _baselineMessage = null;
+    });
+    PolicyHttpClient? client;
+    var completed = 0;
+    var currentPath = paths.first;
+    try {
+      if (!allowed()) throw StateError('Operazione non consentita');
+      await _services.displayAwake.setEnabled(true);
+      client = PolicyHttpClient(
+        widget.driveClientFactory?.call() ?? http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      _downloadProbeClient = client;
+      for (final path in paths) {
+        if (!allowed()) throw StateError('Operazione non consentita');
+        currentPath = path;
+        if (mounted) {
+          setState(
+            () => _uploadProgress =
+                'Cartella ${completed + 1} di ${paths.length}: $path',
+          );
+        }
+        await service.createEmptyDirectory(
+          pair: widget.pair,
+          path: path,
+          auth: _signIn,
+          client: client,
+          permitted: allowed,
+        );
+        completed++;
+      }
+      if (mounted) {
+        setState(
+          () => _baselineMessage =
+              'Cartelle di prova verificate: $completed. Calcola di nuovo l’anteprima.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Creazione interrotta per $currentPath. Cartelle completate: $completed. Ricalcola l’anteprima e controlla eventuali operazioni in sospeso.',
+        );
+      }
+    } finally {
+      client?.close();
+      _downloadProbeClient = null;
+      try {
+        await _services.displayAwake.setEnabled(false);
+      } catch (_) {
+        /* best effort */
+      }
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _uploadProgress = null;
+        });
+      }
+    }
+  }
+
   Future<void> _probeDownload(PreviewItem item) async {
     final openDirectory = _services.openDownloadProbeDirectory;
     final source = item.newLocalFile;
@@ -1745,6 +1846,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                         )
                       : null,
                   child: const Text('Crea cartelle vuote su Drive'),
+                ),
+              if (_result!.remoteEmptyDirectories.isNotEmpty &&
+                  _services.experimentalDownload != null)
+                TextButton(
+                  onPressed: _allowed && !_busy && _foreground
+                      ? () => _createExperimentalEmptyDirectories(
+                          _result!.remoteEmptyDirectories,
+                        )
+                      : null,
+                  child: const Text(
+                    'Crea cartelle vuote sul telefono per prova',
+                  ),
                 ),
               for (final path in _result!.emptyDirectoriesNotSynced) Text(path),
             ],

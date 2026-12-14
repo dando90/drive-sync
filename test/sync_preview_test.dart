@@ -21,6 +21,28 @@ class History implements SyncHistory {
 
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
+  test(
+    'does not call a Drive folder empty when it contains unsupported documents',
+    () async {
+      final preview = SyncPreview(
+        localScan: () async => const LocalSnapshot(files: []),
+        driveScan: () async => const DriveInventoryResult(
+          files: [],
+          directories: ['with-document', 'empty'],
+          unsupported: ['with-document/document'],
+        ),
+        checksum: (_, __) async => 'unused',
+        history: History(),
+      );
+      final result = await preview.inspect(
+        pairId: 'pair',
+        direction: SyncDirection.cloudToLocal,
+        networkPermitted: () => true,
+      );
+      expect(result.remoteEmptyDirectories, ['empty']);
+      expect(result.emptyDirectoriesNotSynced, ['Solo su Drive: empty']);
+    },
+  );
   test('identifies missing local ancestors for new downloads', () async {
     final preview = SyncPreview(
       localScan: () async =>

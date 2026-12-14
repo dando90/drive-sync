@@ -16,7 +16,7 @@ L'accesso a Drive richiede il consenso dell'utente allo scope completo `drive`, 
 
 ## Cosa manca
 
-Le build Android di debug includono una prova sperimentale di download di nuovi file, da usare solo con cartelle dedicate ai test. Una prova con un file su Pixel e Drive è riuscita; il download in sequenza e la creazione delle sottocartelle sono stati aggiunti successivamente e richiedono prove sul dispositivo, così come ripresa e concorrenza. Aggiornamento ed eliminazione dei file, sincronizzazione bidirezionale completa, propagazione delle cartelle vuote da Drive al telefono e attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
+Le build Android di debug includono prove sperimentali di download di nuovi file e creazione di cartelle vuote da Drive, da usare solo con cartelle dedicate ai test. Una prova con un file su Pixel e Drive è riuscita; il download in sequenza e la creazione delle cartelle sono stati aggiunti successivamente e richiedono prove sul dispositivo, così come ripresa e concorrenza. Aggiornamento ed eliminazione dei file, sincronizzazione bidirezionale completa e attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
 
 ## Provare il progetto
 

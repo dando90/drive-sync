@@ -42,11 +42,13 @@ class SyncPreviewResult {
     required this.unsupported,
     this.emptyDirectoriesNotSynced = const [],
     this.localEmptyDirectories = const [],
+    this.remoteEmptyDirectories = const [],
   });
   final List<PreviewItem> items;
   final List<String> unsupported;
   final List<String> emptyDirectoriesNotSynced;
   final List<String> localEmptyDirectories;
+  final List<String> remoteEmptyDirectories;
 }
 
 /// Plans actions from complete snapshots without mutating either side or history.
@@ -236,6 +238,7 @@ class SyncPreview {
         !directories.any((item) => item.startsWith('$path/'));
     final emptyWarnings = <String>[];
     final localEmpty = <String>[];
+    final remoteEmpty = <String>[];
     if (direction != SyncDirection.cloudToLocal) {
       for (final path in localDirectories) {
         if (emptyDir(path, local.keys, localDirectories) &&
@@ -251,20 +254,24 @@ class SyncPreview {
       for (final path in remoteDirectories) {
         if (emptyDir(path, remoteEntries.keys, remoteDirectories) &&
             !localDirectories.contains(path) &&
+            !unsupported.any((item) => item.startsWith('$path/')) &&
             !underAny(path, unsupported) &&
             !underAny(path, roots)) {
           emptyWarnings.add('Solo su Drive: $path');
+          remoteEmpty.add(path);
         }
       }
     }
     emptyWarnings.sort();
     localEmpty.sort();
+    remoteEmpty.sort();
     checkNetwork();
     return SyncPreviewResult(
       items: List.unmodifiable(items),
       unsupported: List.unmodifiable(unsupported.toList()..sort()),
       emptyDirectoriesNotSynced: List.unmodifiable(emptyWarnings),
       localEmptyDirectories: List.unmodifiable(localEmpty),
+      remoteEmptyDirectories: List.unmodifiable(remoteEmpty),
     );
   }
 

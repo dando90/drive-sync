@@ -37,12 +37,117 @@ class InterruptedDownloads extends Fake implements ExperimentalDownload {
   }
 }
 
+class EmptyDirectoryAction extends Fake implements ExperimentalDownload {
+  String? created;
+  @override
+  Future<void> createEmptyDirectory({
+    required FolderPair pair,
+    required String path,
+    required DriveAuth auth,
+    required http.Client client,
+    required bool Function() permitted,
+  }) async {
+    expect(permitted(), isTrue);
+    created = path;
+  }
+}
+
 void main() {
   setUp(
     () => SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty(),
   );
   tearDown(() => SharedPreferencesAsyncPlatform.instance = null);
+  testWidgets('empty Drive folder offers explicit local creation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final network = preview.PreviewNetwork();
+    addTearDown(network.events.close);
+    final action = EmptyDirectoryAction();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SyncPreviewPage(
+          pair: const FolderPair(
+            id: 'pair',
+            localTreeUri: 'local',
+            driveFolderId: 'drive',
+            driveAccountId: 'account',
+            direction: SyncDirection.bidirectional,
+          ),
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          services: PlatformServices(
+            local: probe.TestFolders()..empty = true,
+            network: network,
+            auth: preview.PreviewAuth(),
+            openHistory: () async => preview.PreviewHistory(),
+            runGuard: preview.PreviewGuard(),
+            vault: preview.PreviewVault(),
+            displayAwake: probe.TestDisplay(),
+            experimentalDownload: action,
+          ),
+          driveClientFactory: () => MockClient((request) async {
+            if (request.url.path == '/drive/v3/files/drive') {
+              return http.Response(
+                '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                200,
+              );
+            }
+            if (request.url.path == '/drive/v3/files/folder-id') {
+              return http.Response(
+                jsonEncode({
+                  'id': 'folder-id',
+                  'name': 'empty',
+                  'mimeType': 'application/vnd.google-apps.folder',
+                  'parents': ['drive'],
+                  'trashed': false,
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/drive/v3/files') {
+              final q = request.url.queryParameters['q'] ?? '';
+              return http.Response(
+                jsonEncode({
+                  'files': q.contains("'drive' in parents")
+                      ? [
+                          {
+                            'id': 'folder-id',
+                            'name': 'empty',
+                            'mimeType': 'application/vnd.google-apps.folder',
+                          },
+                        ]
+                      : [],
+                }),
+                200,
+              );
+            }
+            throw StateError('unexpected request');
+          }),
+        ),
+      ),
+    );
+    network.events.add(NetworkKind.wifi);
+    await tester.pump();
+    await tester.tap(find.text('Accedi e calcola anteprima'));
+    await tester.pumpAndSettle();
+    final button = find.text('Crea cartelle vuote sul telefono per prova');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continua la prova'));
+    await tester.pumpAndSettle();
+    expect(action.created, 'empty');
+    expect(
+      find.textContaining('Cartelle di prova verificate: 1'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'batch stops after an interrupted file and reports completed count',
     (tester) async {
