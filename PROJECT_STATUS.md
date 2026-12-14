@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+La schermata delle operazioni sospese può ora verificare una cartella con identità già registrata oppure, dopo conferma dell'utente e controllo dell'assenza del percorso, rimuovere dal registro una creazione incerta. Entrambi i percorsi mantengono il blocco, non modificano file o cartelle e rifiutano errori di accesso, identità diverse e stati cambiati. Nove test mirati passati con SQLite e canali simulati; la verifica non è atomica rispetto ad altre app e non controlla eventuali cartelle create con nomi diversi. La funzione è successiva all'APK provato e non ancora verificata sul Pixel.
+
 Il coordinatore per le cartelle locali è ora composto con il ponte Android sperimentale e con un controllo del percorso che rifiuta file, URI inattesi e risultati ambigui. Undici test mirati passati con SQLite e canali Android simulati: includono una risposta persa, senza seconda creazione automatica. Il percorso non è ancora collegato al download o all'interfaccia, né provato sul Pixel; SAF non garantisce creazione atomica rispetto ad altre app.
 
 Il 13 dicembre l'utente ha provato sul Pixel l'APK `drivesync-download-sperimentale-debug.apk`: il download sperimentale di un file è risultato verificato, il contenuto scaricato è leggibile e corretto e una nuova anteprima non ripropone il file. La prova riguarda un singolo trasferimento riuscito; non dimostra ripresa dopo interruzioni, concorrenza, sottocartelle o sincronizzazione completa. Le modifiche successive all'APK non sono state oggetto di questa prova.

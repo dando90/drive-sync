@@ -21,6 +21,9 @@ class PendingHistory extends preview.PreviewHistory
     const PendingDownload(path: 'non-creato.txt', phase: 'prepared'),
     const PendingDownload(path: 'incerto.txt', phase: 'creating'),
   ];
+  final pendingDirectories = <PendingLocalDirectory>[
+    const PendingLocalDirectory(path: 'cartella-incerta', phase: 'creating'),
+  ];
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async =>
       List.of(pending);
@@ -28,9 +31,21 @@ class PendingHistory extends preview.PreviewHistory
   @override
   Future<List<PendingLocalDirectory>> pendingLocalDirectories(
     String pairId,
-  ) async => [
-    const PendingLocalDirectory(path: 'cartella-incerta', phase: 'creating'),
-  ];
+  ) async => List.of(pendingDirectories);
+
+  @override
+  Future<void> resolvePendingDirectory({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required bool expectAbsent,
+    required SyncRunGuard guard,
+    required Future<String?> Function(String root, String path) inspect,
+  }) async {
+    expect(expectAbsent, isTrue);
+    expect(await inspect(localRoot, path), isNull);
+    pendingDirectories.removeWhere((item) => item.path == path);
+  }
 
   @override
   Future<void> forgetUncertainDownload({
@@ -119,6 +134,7 @@ void main() {
               displayAwake: probe.TestDisplay(),
               inspectPublishedLocal: (_) async =>
                   throw StateError('unexpected'),
+              inspectLocalDirectory: (_, __) async => null,
             ),
             driveClientFactory: () => MockClient((_) async {
               networkRequests++;
@@ -134,6 +150,19 @@ void main() {
       expect(find.textContaining('download interrotti'), findsOneWidget);
       expect(find.text('incompleto.txt'), findsOneWidget);
       expect(find.text('cartella-incerta'), findsOneWidget);
+      final checkFolder = find.widgetWithText(TextButton, 'Controlla');
+      await tester.ensureVisible(checkFolder);
+      await tester.tap(checkFolder);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Android non ha confermato la creazione di cartella-incerta',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Ho controllato'));
+      await tester.pumpAndSettle();
+      expect(find.text('cartella-incerta'), findsNothing);
       final forget = find.text('Controlla creazione incerta: incerto.txt');
       await tester.ensureVisible(forget);
       await tester.tap(forget);

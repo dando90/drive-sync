@@ -18,6 +18,7 @@ import 'android_local_folders.dart';
 import 'android_recovery_inspector.dart';
 import 'android_tree_scanner.dart';
 import 'android_display_awake.dart';
+import 'android_directory_target_inspector.dart';
 import 'android_experimental_download.dart';
 import 'android_foreground_guard.dart';
 import 'google_drive_sign_in.dart';
@@ -38,6 +39,7 @@ class PlatformServices {
     this.openDownloadProbeDirectory,
     this.inspectPublishedLocal,
     this.experimentalDownload,
+    this.inspectLocalDirectory,
   });
   final LocalFolders local;
   final NetworkEvents network;
@@ -50,6 +52,8 @@ class PlatformServices {
   final Future<RecoveredFile> Function(PublishedDownload)?
   inspectPublishedLocal;
   final ExperimentalDownload? experimentalDownload;
+  final Future<String?> Function(String root, String path)?
+  inspectLocalDirectory;
 
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
@@ -66,6 +70,7 @@ class PlatformServices {
         inspectPublishedLocal: AndroidRecoveryInspector(
           AndroidTreeScanner(),
         ).inspect,
+        inspectLocalDirectory: AndroidDirectoryTargetInspector().inspect,
         experimentalDownload: kDebugMode
             ? AndroidExperimentalDownload(
                 guard: guard,

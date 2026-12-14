@@ -1212,6 +1212,82 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _resolvePendingDirectory(PendingLocalDirectory item) async {
+    final inspect = _services.inspectLocalDirectory;
+    if (_busy ||
+        inspect == null ||
+        !{'creating', 'created'}.contains(item.phase)) {
+      return;
+    }
+    final uncertain = item.phase == 'creating';
+    if (uncertain) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Controlla la cartella'),
+          content: Text(
+            'Android non ha confermato la creazione di ${item.path}. Controlla la cartella di prova con l’app File, inclusi eventuali nomi diversi. DriveSync rimuoverà solo la registrazione se il percorso previsto risulta assente; non eliminerà file o cartelle.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Indietro'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Ho controllato'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    HistoryStore? history;
+    try {
+      history = await _services.openHistory();
+      if (history is! LocalDirectoryRecoveryStore) {
+        throw StateError('Registro non disponibile');
+      }
+      await (history as LocalDirectoryRecoveryStore).resolvePendingDirectory(
+        pairId: widget.pair.id,
+        path: item.path,
+        localRoot: widget.pair.localTreeUri,
+        expectAbsent: uncertain,
+        guard: _services.runGuard,
+        inspect: inspect,
+      );
+      final remaining = await (history as LocalDirectoryRecoveryStore)
+          .pendingLocalDirectories(widget.pair.id);
+      if (mounted) {
+        setState(() {
+          _pendingDirectories = remaining;
+          _baselineMessage =
+              'Controllo completato. Calcola di nuovo l’anteprima.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Controllo non completato: la cartella potrebbe essere cambiata o non accessibile. Nessun file o cartella è stato modificato.',
+        );
+      }
+    } finally {
+      try {
+        await history?.close();
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'Errore durante la chiusura dello storico');
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _recognizeMatchingFiles() async {
     if (_busy || !_allowed || !_foreground) return;
     final account = widget.pair.driveAccountId;
@@ -1492,9 +1568,29 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           if (_baselineMessage != null) Text(_baselineMessage!),
           if (_pendingDirectories.isNotEmpty) ...[
             const Text(
-              'Ci sono creazioni di cartelle locali da controllare. Il recupero automatico non è ancora disponibile.',
+              'Ci sono creazioni di cartelle locali da controllare prima di proseguire.',
             ),
-            for (final directory in _pendingDirectories) Text(directory.path),
+            for (final directory in _pendingDirectories)
+              ListTile(
+                title: Text(directory.path),
+                subtitle: Text(
+                  directory.phase == 'created'
+                      ? 'Cartella creata da verificare.'
+                      : 'Creazione con esito incerto.',
+                ),
+                trailing: _services.inspectLocalDirectory == null
+                    ? null
+                    : TextButton(
+                        onPressed: !_busy
+                            ? () => _resolvePendingDirectory(directory)
+                            : null,
+                        child: Text(
+                          directory.phase == 'created'
+                              ? 'Verifica'
+                              : 'Controlla',
+                        ),
+                      ),
+              ),
           ],
           if (_pendingDownloads.isNotEmpty) ...[
             const Text(

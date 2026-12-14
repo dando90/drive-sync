@@ -16,6 +16,17 @@ class PendingLocalDirectory {
 
 abstract interface class LocalDirectoryRecoveryStore {
   Future<List<PendingLocalDirectory>> pendingLocalDirectories(String pairId);
+
+  /// Requires user confirmation when [expectAbsent] is true. Never changes
+  /// destination contents. The inspection must fail on ambiguity or errors.
+  Future<void> resolvePendingDirectory({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required bool expectAbsent,
+    required SyncRunGuard guard,
+    required Future<String?> Function(String root, String path) inspect,
+  });
 }
 
 /// Optional capability of a persistent history store. Pending transfers must

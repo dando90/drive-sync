@@ -35,6 +35,47 @@ class SqliteSyncHistory
           .toList(growable: false);
 
   @override
+  Future<void> resolvePendingDirectory({
+    required String pairId,
+    required String path,
+    required String localRoot,
+    required bool expectAbsent,
+    required SyncRunGuard guard,
+    required Future<String?> Function(String root, String path) inspect,
+  }) async {
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) throw StateError('Sincronizzazione già attiva');
+    try {
+      final journal = SqliteLocalDirectoryJournal(database);
+      final records = (await journal.listPending(
+        pairId,
+      )).where((row) => row.path == path).toList();
+      if (records.length != 1 || records.single.rootId != localRoot) {
+        throw StateError('Operazione cartella non disponibile');
+      }
+      final record = records.single;
+      if (expectAbsent && record.phase == 'creating') {
+        if (await inspect(localRoot, path) != null) {
+          throw StateError('Cartella ancora presente');
+        }
+        await journal.forgetUncertain(record);
+      } else if (!expectAbsent &&
+          record.phase == 'created' &&
+          record.documentId != null) {
+        if (await inspect(localRoot, path) != record.documentId ||
+            await inspect(localRoot, path) != record.documentId) {
+          throw StateError('Cartella cambiata o non disponibile');
+        }
+        await journal.complete(record);
+      } else {
+        throw StateError('Stato cartella cambiato');
+      }
+    } finally {
+      await lease.release();
+    }
+  }
+
+  @override
   Future<void> cancelPreparedDownload({
     required String pairId,
     required String path,

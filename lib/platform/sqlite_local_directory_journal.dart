@@ -161,4 +161,31 @@ class SqliteLocalDirectoryJournal {
       );
     });
   }
+
+  /// Explicit user resolution after confirming the intended path is absent.
+  /// This touches bookkeeping only; no provider file is removed or changed.
+  Future<void> forgetUncertain(LocalDirectoryCreation value) async {
+    _validate(value);
+    if (value.phase != 'creating') throw StateError('Creazione non incerta');
+    await database.transaction((txn) async {
+      final removed = await txn.delete(
+        'local_directory_creations',
+        where:
+            'pair_id = ? AND path = ? AND root_id = ? AND operation_id = ? AND phase = ? AND document_id IS NULL',
+        whereArgs: [
+          value.pairId,
+          value.path,
+          value.rootId,
+          value.operationId,
+          'creating',
+        ],
+      );
+      if (removed != 1) throw StateError('Operazione cartella cambiata');
+      await txn.delete(
+        'local_directory_attempts',
+        where: 'operation_id = ?',
+        whereArgs: [value.operationId],
+      );
+    });
+  }
 }

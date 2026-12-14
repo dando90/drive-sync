@@ -5,9 +5,70 @@ import 'package:drivesync/platform/sqlite_sync_history.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'new_file_upload_test.dart' show MemoryGuard;
 
 void main() {
   sqfliteFfiInit();
+  test(
+    'recovers confirmed directory or forgets uncertainty only after inspection',
+    () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      addTearDown(db.close);
+      await SqliteSyncHistory.createSchema(db);
+      final journal = SqliteLocalDirectoryJournal(db);
+      final guard = MemoryGuard();
+      final history = SqliteSyncHistory(db);
+      final intent = LocalDirectoryCreation(
+        pairId: 'pair',
+        path: 'folder',
+        rootId: 'root',
+        operationId: 'a' * 32,
+        phase: 'creating',
+      );
+      await journal.begin(intent);
+      await journal.claim(intent);
+      Future<void> resolve({
+        required bool absent,
+        required Future<String?> Function(String, String) inspect,
+      }) => history.resolvePendingDirectory(
+        pairId: 'pair',
+        path: 'folder',
+        localRoot: 'root',
+        expectAbsent: absent,
+        guard: guard,
+        inspect: inspect,
+      );
+      await expectLater(
+        resolve(absent: true, inspect: (_, __) async => 'existing'),
+        throwsStateError,
+      );
+      expect((await journal.listPending('pair')).single.phase, 'creating');
+      await journal.markCreated(intent, 'uri');
+      var count = 0;
+      await expectLater(
+        resolve(
+          absent: false,
+          inspect: (_, __) async => count++ == 0 ? 'uri' : 'different',
+        ),
+        throwsStateError,
+      );
+      expect((await journal.listPending('pair')).single.phase, 'created');
+      await resolve(
+        absent: false,
+        inspect: (_, __) async {
+          expect(guard.held, isTrue);
+          return 'uri';
+        },
+      );
+      expect(await journal.listPending('pair'), isEmpty);
+      expect(guard.held, isFalse);
+      await journal.begin(intent);
+      await journal.claim(intent);
+      await resolve(absent: true, inspect: (_, __) async => null);
+      expect(await journal.listPending('pair'), isEmpty);
+      expect(await db.query('local_directory_attempts'), isEmpty);
+    },
+  );
   test(
     'migration treats existing directory attempts as already dispatched',
     () async {
