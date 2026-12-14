@@ -740,7 +740,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         throw StateError('Trasferimento interrotto');
       }
       client = PolicyHttpClient(
-        http.Client(),
+        widget.driveClientFactory?.call() ?? http.Client(),
         _gate,
         widget.defaultNetwork,
         widget.pair.networkPolicy,
