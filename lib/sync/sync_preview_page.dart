@@ -188,12 +188,17 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     _downloadProbeClient?.close();
   }
 
-  Future<void> _experimentalDownload(String path, PreviewDownload? preview) =>
-      _experimentalDownloads([(path: path, preview: preview)]);
-
-  Future<void> _experimentalDownloads(
-    List<({String path, PreviewDownload? preview})> items,
+  Future<void> _experimentalDownload(
+    String path,
+    PreviewDownload? preview,
   ) async {
+    await _experimentalDownloads([(path: path, preview: preview)]);
+  }
+
+  Future<bool> _experimentalDownloads(
+    List<({String path, PreviewDownload? preview})> items, {
+    bool alreadyConfirmed = false,
+  }) async {
     final service = _services.experimentalDownload;
     final account = widget.pair.driveAccountId;
     if (_busy ||
@@ -204,28 +209,31 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         _signIn.accountId != account ||
         items.isEmpty ||
         items.map((item) => item.path).toSet().length != items.length) {
-      return;
+      return false;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Download sperimentale'),
-        content: const Text(
-          'Usa solo una coppia di cartelle dedicata alle prove, senza file personali. Un file incompleto può essere visibile durante il trasferimento. Non modificare la cartella con altre app e mantieni DriveSync in primo piano. Le sottocartelle necessarie possono essere create sul telefono.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Continua la prova'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final confirmed =
+        alreadyConfirmed ||
+        await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Download sperimentale'),
+                content: const Text(
+                  'Usa solo una coppia di cartelle dedicata alle prove, senza file personali. Un file incompleto può essere visibile durante il trasferimento. Non modificare la cartella con altre app e mantieni DriveSync in primo piano. Le sottocartelle necessarie possono essere create sul telefono.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Annulla'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Continua la prova'),
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+    if (!confirmed || !mounted) return false;
     bool permitted() =>
         mounted &&
         !_stopRequested &&
@@ -247,6 +255,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     final startedAt = DateTime.now().toUtc();
     var state = ManualRunState.interrupted;
     var issue = ManualRunIssue.other;
+    var stopped = false;
     try {
       await _saveManualRun(
         ManualRunSummary(
@@ -347,6 +356,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           issue: state == ManualRunState.interrupted ? issue : null,
         ),
       );
+      stopped = _stopRequested;
       if (mounted) {
         setState(() {
           _busy = false;
@@ -356,6 +366,62 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           _uploadProgress = null;
         });
       }
+    }
+    return state == ManualRunState.completed && !stopped;
+  }
+
+  Future<void> _syncNewFiles(List<PreviewItem> items) async {
+    if (_busy ||
+        !_allowed ||
+        !_foreground ||
+        _services.experimentalDownload == null) {
+      return;
+    }
+    final uploads = items.where((item) => item.newRemoteFile).toList();
+    final downloads = items
+        .where((item) => item.newLocalFile != null)
+        .map((item) => (path: item.path, preview: item.newLocalFile))
+        .toList();
+    if (uploads.isEmpty || downloads.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sincronizza nuovi file per prova'),
+        content: Text(
+          'Saranno caricati ${uploads.length} file e scaricati ${downloads.length} file nuovi. Usa solo cartelle di prova, mantieni l’app in primo piano e non modificare i file con altre app. Un file incompleto può essere visibile. Aggiornamenti, eliminazioni, conflitti e cartelle vuote non sono eseguiti da questa azione.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continua la prova'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (!await _uploadItems(uploads) || !mounted) return;
+    if (!_allowed ||
+        !_foreground ||
+        _signIn.accountId != widget.pair.driveAccountId) {
+      setState(
+        () => _error =
+            'Caricamenti verificati, ma download non avviati. Controlla rete e account, poi ricalcola l’anteprima.',
+      );
+      return;
+    }
+    final downloaded = await _experimentalDownloads(
+      downloads,
+      alreadyConfirmed: true,
+    );
+    if (downloaded && mounted) {
+      setState(
+        () => _baselineMessage =
+            'File di prova verificati: ${uploads.length} caricati e ${downloads.length} scaricati. Calcola di nuovo l’anteprima.',
+      );
     }
   }
 
@@ -590,15 +656,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
-  Future<void> _uploadItems(List<PreviewItem> items) async {
-    if (_busy || !_allowed || !_foreground || items.isEmpty) return;
+  Future<bool> _uploadItems(List<PreviewItem> items) async {
+    if (_busy || !_allowed || !_foreground || items.isEmpty) return false;
     final total = items.where((item) => item.newRemoteFile).length;
-    if (total == 0) return;
+    if (total == 0) return false;
     final startedAt = DateTime.now().toUtc();
     var completed = 0;
     var state = ManualRunState.interrupted;
     var issue = ManualRunIssue.other;
     var cleanupPending = false;
+    var stopped = false;
     setState(() {
       _busy = true;
       _transferCancellable = true;
@@ -662,10 +729,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           final cleanup = result.cleanupPending
               ? ' Alcune informazioni temporanee non sono state eliminate.'
               : '';
-          _error = result.failedPath == null
-              ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
-              : _stopRequested
+          _error = _stopRequested
               ? 'Interruzione richiesta. File completati: ${result.completed}. Ricalcola l’anteprima per verificare e riprendere.$cleanup'
+              : result.failedPath == null
+              ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
               : _interruptedByBackground
               ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. File completati: ${result.completed}. Riapri l’app e ricalcola l’anteprima per riprendere.$cleanup'
               : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
@@ -708,6 +775,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         ),
       );
       _uploading = false;
+      stopped = _stopRequested;
       if (mounted) {
         setState(() {
           _busy = false;
@@ -718,6 +786,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         });
       }
     }
+    return state == ManualRunState.completed && !stopped && !cleanupPending;
   }
 
   Future<bool> _uploadOne(PreviewItem item) async {
@@ -1831,6 +1900,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                   : null,
               child: const Text('Riconosci file già identici'),
             ),
+            if (_services.experimentalDownload != null &&
+                _result!.items.any((item) => item.newRemoteFile) &&
+                _result!.items.any((item) => item.newLocalFile != null))
+              FilledButton(
+                onPressed: _allowed && !_busy && _foreground
+                    ? () => _syncNewFiles(_result!.items)
+                    : null,
+                child: const Text('Sincronizza nuovi file per prova'),
+              ),
             if (_result!.items.any((item) => item.newRemoteFile))
               FilledButton(
                 onPressed: _allowed && !_busy && _foreground
