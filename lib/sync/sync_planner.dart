@@ -58,8 +58,8 @@ class SyncPlanner {
         (previous.local == null || previous.cloud == null)) {
       previous = null;
     }
-    final localChanged = !_same(local, previous?.local);
-    final cloudChanged = !_same(cloud, previous?.cloud);
+    final localChanged = !_unchanged(local, previous?.local);
+    final cloudChanged = !_unchanged(cloud, previous?.cloud);
     if (previous == null) {
       if (local == null && cloud == null) return SyncAction.none;
       if (direction == SyncDirection.localToCloud) {
@@ -127,6 +127,14 @@ class SyncPlanner {
 
   bool _same(FileVersion? a, FileVersion? b) =>
       a == null ? b == null : b != null && a.fingerprint == b.fingerprint;
+
+  // Compare each side with its own recorded timestamp. Equal content alone
+  // does not prove that the user did not modify or replace the file.
+  bool _unchanged(FileVersion? a, FileVersion? b) => a == null
+      ? b == null
+      : b != null &&
+            a.fingerprint == b.fingerprint &&
+            a.modifiedAt.isAtSameMomentAs(b.modifiedAt);
 
   SyncAction _newest(FileVersion local, FileVersion cloud) {
     if (_same(local, cloud)) return SyncAction.none;

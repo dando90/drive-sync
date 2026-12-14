@@ -11,6 +11,51 @@ void main() {
   const planner = SyncPlanner();
   final baseline = PreviousVersions(local: old, cloud: old);
 
+  test('a timestamp-only change conflicts with a concurrent deletion', () {
+    final touched = FileVersion(
+      fingerprint: old.fingerprint,
+      modifiedAt: DateTime.utc(2025),
+    );
+    for (final direction in [
+      SyncDirection.bidirectional,
+      SyncDirection.localToCloud,
+    ]) {
+      expect(
+        planner.decide(
+          direction: direction,
+          local: null,
+          cloud: touched,
+          previous: baseline,
+        ),
+        SyncAction.conflict,
+      );
+    }
+    for (final direction in [
+      SyncDirection.bidirectional,
+      SyncDirection.cloudToLocal,
+    ]) {
+      expect(
+        planner.decide(
+          direction: direction,
+          local: touched,
+          cloud: null,
+          previous: baseline,
+        ),
+        SyncAction.conflict,
+      );
+    }
+    final differentBaselineTimes = PreviousVersions(local: old, cloud: touched);
+    expect(
+      planner.decide(
+        direction: SyncDirection.bidirectional,
+        local: old,
+        cloud: touched,
+        previous: differentBaselineTimes,
+      ),
+      SyncAction.none,
+    );
+  });
+
   test('prima sincronizzazione non elimina i file nella destinazione', () {
     expect(
       planner.decide(

@@ -123,6 +123,32 @@ void main() {
   });
 
   test(
+    'a timestamp-only change prevents a concurrent propagated deletion',
+    () async {
+      local.files['a'] = 'original';
+      cloud.files['a'] = 'original';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      local.files.remove('a');
+      cloud.modified['a'] = DateTime.utc(2025);
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(report.conflicts, contains('a'));
+      expect(cloud.files['a'], 'original');
+      expect(
+        history.histories['1']!['a']!.cloud!.modifiedAt,
+        DateTime.utc(2024),
+      );
+    },
+  );
+
+  test(
     'one-sided history never deletes an independently present file',
     () async {
       final old = FileVersion(
