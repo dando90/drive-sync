@@ -25,6 +25,7 @@ class SafScanner(private val resolver: ContentResolver) {
         val scanned = mutableListOf<Directory>()
         val listings = mutableMapOf<String, DirectoryListing>()
         while (pending.isNotEmpty()) {
+            checkInterrupted()
             val directory = pending.removeLast()
             check(visited.add(directory.id)) { "Ciclo nelle cartelle" }
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
@@ -43,6 +44,7 @@ class SafScanner(private val resolver: ContentResolver) {
             cursor.use { rows ->
                 rows.requireComplete()
                 while (rows.moveToNext()) {
+                    checkInterrupted()
                     val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                     val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -82,7 +84,9 @@ class SafScanner(private val resolver: ContentResolver) {
                     resolver.openInputStream(fileUri)?.use { input ->
                         val buffer = ByteArray(128 * 1024)
                         while (true) {
+                            checkInterrupted()
                             val count = input.read(buffer)
+                            checkInterrupted()
                             if (count < 0) break
                             if (count > 0) { digest.update(buffer, 0, count); byteCount += count }
                         }
@@ -110,10 +114,15 @@ class SafScanner(private val resolver: ContentResolver) {
             listings[directory.id] = entries
             scanned.add(directory)
         }
-        for (directory in scanned.asReversed()) verifyDirectory(tree, directory)
         for (directory in scanned.asReversed()) {
+            checkInterrupted()
+            verifyDirectory(tree, directory)
+        }
+        for (directory in scanned.asReversed()) {
+            checkInterrupted()
             verifyListing(tree, directory, listings.getValue(directory.id), targetFile)
         }
+        checkInterrupted()
         if (targetFile != null && !allowMissing) check(result.size == 1) { "File locale non trovato" }
         return result
     }
@@ -133,6 +142,7 @@ class SafScanner(private val resolver: ContentResolver) {
         cursor.use { rows ->
             rows.requireComplete()
             while (rows.moveToNext()) {
+                checkInterrupted()
                 val name = rows.requiredString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val id = rows.requiredString(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val mime = rows.requiredString(DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -155,6 +165,10 @@ class SafScanner(private val resolver: ContentResolver) {
 
     private fun contentFlags(flags: Int): Int = flags and
         (DocumentsContract.Document.FLAG_PARTIAL or DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT)
+
+    private fun checkInterrupted() {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Scansione annullata")
+    }
 
     /** A successful empty children query does not prove a directory exists. */
     private fun verifyDirectory(tree: Uri, directory: Directory) {
