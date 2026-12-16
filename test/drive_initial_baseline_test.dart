@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drivesync/drive/drive_initial_baseline.dart';
 import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/secret_vault.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -20,8 +21,82 @@ class TestAuth extends Fake implements DriveAuth {
   Future<Map<String, String>> headers() async => {};
 }
 
+class TestVault extends Fake implements SecretVault {
+  @override
+  Future<String?> read(String key) async => null;
+}
+
+class LateReservationVault extends TestVault {
+  LateReservationVault(this.guard);
+  final Guard guard;
+  bool reserved = false;
+  @override
+  Future<String?> read(String key) async {
+    expect(guard.busy, isTrue);
+    return reserved ? 'reserved-id' : null;
+  }
+}
+
 void main() {
   sqfliteFfiInit();
+  test(
+    'a reservation appearing during scans prevents any baseline save',
+    () async {
+      final guard = Guard();
+      final history = History();
+      final vault = LateReservationVault(guard);
+      var listings = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/drive/v3/files/root') {
+          return http.Response(
+            '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+            200,
+          );
+        }
+        if (request.url.path == '/drive/v3/files') {
+          if (++listings == 2) vault.reserved = true;
+          return http.Response(
+            jsonEncode({
+              'files': [
+                {
+                  'id': 'file-id',
+                  'name': 'a',
+                  'mimeType': 'text/plain',
+                  'size': '3',
+                  'modifiedTime': '2025-01-01T00:00:00Z',
+                  'sha256Checksum': 'a' * 64,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        throw StateError('unexpected request');
+      });
+      await expectLater(
+        DriveInitialBaseline(
+          client: client,
+          auth: TestAuth(),
+          local: TestFolders(),
+          history: history,
+          guard: guard,
+          vault: vault,
+        ).recordMatches(
+          pairId: 'pair',
+          localTree: 'selected-tree',
+          driveRoot: 'root',
+          expectedAccountId: 'account',
+          permitted: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(listings, 2);
+      expect(history.entries, isEmpty);
+      expect(history.saves, 0);
+      expect(guard.busy, isFalse);
+      client.close();
+    },
+  );
   test(
     'verified baseline survives database reopen and is not recreated',
     () async {
@@ -66,6 +141,7 @@ void main() {
               local: TestFolders(),
               history: SqliteSyncHistory(database),
               guard: Guard(),
+              vault: TestVault(),
             ).recordMatches(
               pairId: 'pair',
               localTree: 'selected-tree',
@@ -128,6 +204,7 @@ void main() {
         local: TestFolders(),
         history: history,
         guard: guard,
+        vault: TestVault(),
       );
       expect(
         await operation.recordMatches(
@@ -161,6 +238,7 @@ void main() {
         local: TestFolders(),
         history: history,
         guard: guard,
+        vault: TestVault(),
       );
       await expectLater(
         operation.recordMatches(

@@ -13,12 +13,17 @@ class InitialBaseline {
     required this.cloud,
     required this.history,
     required this.guard,
+    this.verifyBeforeSave,
   });
 
   final SnapshotSource local;
   final SnapshotSource cloud;
   final SyncHistory history;
   final SyncRunGuard guard;
+
+  /// Runs while the lease is held, before any new matching history is saved.
+  final Future<void> Function(Map<String, PreviousVersions> matches)?
+  verifyBeforeSave;
 
   Future<List<String>> recordMatches({
     required String pairId,
@@ -69,7 +74,17 @@ class InitialBaseline {
         recorded.add(path);
       }
       checkNetwork();
-      if (recorded.isNotEmpty) await history.save(pairId, previous);
+      if (recorded.isNotEmpty) {
+        if (verifyBeforeSave != null) {
+          await verifyBeforeSave!(
+            Map.unmodifiable({
+              for (final path in recorded) path: previous[path]!,
+            }),
+          );
+          checkNetwork();
+        }
+        await history.save(pairId, previous);
+      }
       recorded.sort();
       return List.unmodifiable(recorded);
     } finally {

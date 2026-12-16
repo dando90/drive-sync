@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drivesync/config/sync_settings.dart';
+import 'package:drivesync/drive/new_file_upload.dart';
 import 'package:drivesync/platform/platform_services.dart';
 import 'package:drivesync/ports/drive_auth.dart';
 import 'package:drivesync/ports/experimental_download.dart';
@@ -90,6 +91,38 @@ class PreviewVault extends Fake implements SecretVault {
   Future<String?> read(String key) async => null;
 }
 
+class TwoMatchingFolders extends probe.TestFolders {
+  @override
+  Future<LocalSnapshot> scan(String treeUri) async => LocalSnapshot(
+    files: [
+      for (final name in ['a.txt', 'b.txt'])
+        StoredFile(
+          path: name,
+          version: FileVersion(
+            fingerprint: 'a' * 64,
+            modifiedAt: DateTime.utc(2025),
+          ),
+        ),
+    ],
+  );
+}
+
+class ReservationVault extends PreviewVault {
+  @override
+  Future<String?> read(String key) async {
+    final identity = newUploadIdentity(
+      'pair',
+      'account',
+      'drive',
+      'b.txt',
+      'a' * 64,
+    );
+    final expected =
+        'drivesync.fileid.${sha256.convert(utf8.encode(identity))}';
+    return key == expected ? 'reserved-id' : null;
+  }
+}
+
 class PreviewExperimentalDownload extends Fake implements ExperimentalDownload {
   String? path;
   @override
@@ -109,6 +142,88 @@ class PreviewExperimentalDownload extends Fake implements ExperimentalDownload {
 }
 
 void main() {
+  testWidgets('pending upload blocks matching baseline until reconciled', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final network = PreviewNetwork();
+    addTearDown(network.events.close);
+    final history = PreviewHistory();
+    final guard = PreviewGuard();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SyncPreviewPage(
+          pair: const FolderPair(
+            id: 'pair',
+            localTreeUri: 'local',
+            driveFolderId: 'drive',
+            driveAccountId: 'account',
+            direction: SyncDirection.bidirectional,
+          ),
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          services: PlatformServices(
+            local: TwoMatchingFolders(),
+            network: network,
+            auth: PreviewAuth(),
+            openHistory: () async => history,
+            runGuard: guard,
+            vault: ReservationVault(),
+            displayAwake: probe.TestDisplay(),
+          ),
+          driveClientFactory: () => MockClient((request) async {
+            if (request.url.path == '/drive/v3/files/drive') {
+              return http.Response(
+                '{"id":"drive","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+                200,
+              );
+            }
+            if (request.url.path == '/drive/v3/files') {
+              return http.Response(
+                jsonEncode({
+                  'files': [
+                    for (final (name, id) in [
+                      ('a.txt', 'existing-id'),
+                      ('b.txt', 'reserved-id'),
+                    ])
+                      {
+                        'id': id,
+                        'name': name,
+                        'mimeType': 'text/plain',
+                        'size': '1',
+                        'modifiedTime': '2025-01-01T00:00:00Z',
+                        'sha256Checksum': 'a' * 64,
+                      },
+                  ],
+                }),
+                200,
+              );
+            }
+            throw StateError('unexpected request');
+          }),
+        ),
+      ),
+    );
+    network.events.add(NetworkKind.wifi);
+    await tester.pump();
+    await tester.tap(find.text('Accedi e calcola anteprima'));
+    await tester.pumpAndSettle();
+    expect(find.text('File identici da registrare: 1'), findsOneWidget);
+    expect(
+      find.textContaining('caricamenti interrotti prima di riconoscere'),
+      findsOneWidget,
+    );
+    final button = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Riconosci file già identici'),
+    );
+    expect(button.onPressed, isNull);
+    expect(history.entries, isEmpty);
+    expect(guard.busy, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'download probe verifies Drive bytes without writing to the pair',
     (tester) async {

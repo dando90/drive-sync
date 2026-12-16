@@ -137,6 +137,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     _gate.current,
   );
 
+  bool get _hasUnreconciledUploads =>
+      _result?.items.any((item) => item.newRemoteFile && item.remoteExists) ??
+      false;
+
   @override
   void initState() {
     super.initState();
@@ -1531,6 +1535,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
 
   Future<void> _recognizeMatchingFiles() async {
     if (_busy || !_allowed || !_foreground) return;
+    if (_result == null || _hasUnreconciledUploads) return;
     final account = widget.pair.driveAccountId;
     if (account == null || _signIn.accountId != account) {
       setState(
@@ -1568,6 +1573,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             local: _services.local,
             history: history,
             guard: _mutationGuard,
+            vault: _services.vault,
           ).recordMatches(
             pairId: widget.pair.id,
             localTree: widget.pair.localTreeUri,
@@ -1586,6 +1592,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         setState(
           () => _error = error is PendingDownloadsExist
               ? 'Ci sono download o cartelle da controllare. Calcola di nuovo l’anteprima per visualizzarli.'
+              : error is PendingUploadRecovery
+              ? 'Un caricamento richiede recupero. Ricalcola l’anteprima e riprendilo prima di riconoscere i file identici.'
               : error is StateError &&
                     error.message ==
                         'Inventario Drive contiene elementi non supportati'
@@ -1919,7 +1927,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               ),
               if (_result!.unsupported.isEmpty)
                 TextButton(
-                  onPressed: _allowed && !_busy && _foreground
+                  onPressed:
+                      _allowed &&
+                          !_busy &&
+                          _foreground &&
+                          !_hasUnreconciledUploads
                       ? _recognizeMatchingFiles
                       : null,
                   child: const Text('Riconosci file già identici'),
@@ -1929,6 +1941,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                   'Il riconoscimento non è disponibile con elementi Google non supportati.',
                 ),
             ],
+            if (_hasUnreconciledUploads)
+              const Text(
+                'Completa o riprendi i caricamenti interrotti prima di riconoscere i file identici.',
+              ),
             if (_result!.items.any(
               (item) => !item.newRemoteFile && item.newLocalFile == null,
             ))
@@ -1965,6 +1981,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                         _allowed &&
                             !_busy &&
                             _foreground &&
+                            !_hasUnreconciledUploads &&
                             _result!.unsupported.isEmpty
                         ? _recognizeMatchingFiles
                         : null,
