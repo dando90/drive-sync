@@ -6,6 +6,8 @@ import 'sync_planner.dart';
 /// revalidate these values and confirm local absence before publishing.
 typedef PreviewDownload = ({String fileId, int size, FileVersion version});
 
+enum PreviewConflictReason { destinationModified, destinationMissing }
+
 class PreviewItem {
   const PreviewItem({
     required this.path,
@@ -15,6 +17,7 @@ class PreviewItem {
     this.localVersion,
     this.newLocalFile,
     this.missingLocalParent,
+    this.conflictReason,
   });
   final String path;
   final SyncAction action;
@@ -22,6 +25,7 @@ class PreviewItem {
   final bool remoteExists;
   final FileVersion? localVersion;
   final PreviewDownload? newLocalFile;
+  final PreviewConflictReason? conflictReason;
 
   /// First missing local ancestor, as observed by this preview only.
   final String? missingLocalParent;
@@ -199,10 +203,37 @@ class SyncPreview {
               (canResume != null &&
                   await canResume!(path, local[path]!, remoteFile)));
       if (action != SyncAction.none || candidate) {
+        PreviewConflictReason? conflictReason;
+        final baseline = previous[path];
+        final source = direction == SyncDirection.localToCloud
+            ? local[path]
+            : remote[path];
+        final destination = direction == SyncDirection.localToCloud
+            ? remote[path]
+            : local[path];
+        final sourceBefore = direction == SyncDirection.localToCloud
+            ? baseline?.local
+            : baseline?.cloud;
+        if (action == SyncAction.conflict &&
+            direction != SyncDirection.bidirectional &&
+            baseline?.local != null &&
+            baseline?.cloud != null &&
+            baseline!.local!.fingerprint == baseline.cloud!.fingerprint &&
+            source != null &&
+            sourceBefore != null &&
+            source.fingerprint == sourceBefore.fingerprint &&
+            source.modifiedAt.isAtSameMomentAs(sourceBefore.modifiedAt) &&
+            (destination == null ||
+                destination.fingerprint != source.fingerprint)) {
+          conflictReason = destination == null
+              ? PreviewConflictReason.destinationMissing
+              : PreviewConflictReason.destinationModified;
+        }
         items.add(
           PreviewItem(
             path: path,
             action: action,
+            conflictReason: conflictReason,
             newRemoteFile: candidate,
             remoteExists: remoteFile != null,
             localVersion: candidate ? local[path] : null,

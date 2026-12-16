@@ -1990,9 +1990,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                     ListTile(
                       title: Text(item.path),
                       subtitle: Text(
-                        item.action == SyncAction.upload &&
-                                item.remoteExists &&
-                                !item.newRemoteFile
+                        item.conflictReason ==
+                                PreviewConflictReason.destinationMissing
+                            ? 'File non più presente ${widget.pair.direction == SyncDirection.localToCloud ? 'su Drive' : 'sul telefono'}: controlla prima di proseguire'
+                            : item.conflictReason ==
+                                  PreviewConflictReason.destinationModified
+                            ? 'File modificato ${widget.pair.direction == SyncDirection.localToCloud ? 'su Drive' : 'sul telefono'}: controlla prima di proseguire'
+                            : item.action == SyncAction.upload &&
+                                  item.remoteExists &&
+                                  !item.newRemoteFile
                             ? 'File già presente su Drive: aggiornamento non ancora disponibile'
                             : item.action == SyncAction.download &&
                                   item.newLocalFile == null

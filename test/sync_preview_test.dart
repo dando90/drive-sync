@@ -272,6 +272,7 @@ void main() {
       networkPermitted: () => true,
     );
     expect(result.items.single.action, SyncAction.conflict);
+    expect(result.items.single.conflictReason, isNull);
     expect(result.items.single.newRemoteFile, isFalse);
     expect(history.saved, isFalse);
   });
@@ -324,6 +325,12 @@ void main() {
               networkPermitted: () => true,
             );
         expect(result.items.single.action, SyncAction.conflict);
+        expect(
+          result.items.single.conflictReason,
+          deleted
+              ? PreviewConflictReason.destinationMissing
+              : PreviewConflictReason.destinationModified,
+        );
         expect(result.items.single.newRemoteFile, isFalse);
         expect(result.items.single.newLocalFile, isNull);
         expect(history.saved, isFalse);
