@@ -185,6 +185,7 @@ void main() {
       );
       expect(result.items.single.newRemoteFile, isTrue);
       expect(result.items.single.action, SyncAction.none);
+      expect(result.matchingUntrackedFiles, 0);
     },
   );
   test(
@@ -216,6 +217,7 @@ void main() {
         networkPermitted: () => true,
       );
       expect(result.items, isEmpty);
+      expect(result.matchingUntrackedFiles, 1);
     },
   );
   test('plans local upload without changing history', () async {

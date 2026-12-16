@@ -1913,6 +1913,22 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             Text(
               'Cartelle vuote da creare: ${_result!.localEmptyDirectories.length + _result!.remoteEmptyDirectories.length}',
             ),
+            if (_result!.matchingUntrackedFiles > 0) ...[
+              Text(
+                'File identici da registrare: ${_result!.matchingUntrackedFiles}',
+              ),
+              if (_result!.unsupported.isEmpty)
+                TextButton(
+                  onPressed: _allowed && !_busy && _foreground
+                      ? _recognizeMatchingFiles
+                      : null,
+                  child: const Text('Riconosci file già identici'),
+                )
+              else
+                const Text(
+                  'Il riconoscimento non è disponibile con elementi Google non supportati.',
+                ),
+            ],
             if (_result!.items.any(
               (item) => !item.newRemoteFile && item.newLocalFile == null,
             ))
@@ -1942,12 +1958,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 const Text(
                   'Il riconoscimento registra i file già identici senza modificarli.',
                 ),
-                TextButton(
-                  onPressed: _allowed && !_busy && _foreground
-                      ? _recognizeMatchingFiles
-                      : null,
-                  child: const Text('Riconosci file già identici'),
-                ),
+                if (_result!.matchingUntrackedFiles == 0 ||
+                    _result!.unsupported.isNotEmpty)
+                  TextButton(
+                    onPressed:
+                        _allowed &&
+                            !_busy &&
+                            _foreground &&
+                            _result!.unsupported.isEmpty
+                        ? _recognizeMatchingFiles
+                        : null,
+                    child: const Text('Riconosci file già identici'),
+                  ),
                 if (_result!.items.any((item) => item.newRemoteFile))
                   FilledButton(
                     onPressed: _allowed && !_busy && _foreground

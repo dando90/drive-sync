@@ -419,6 +419,7 @@ void main() {
         find.text('Nessun file da trasferire o cartella vuota da creare.'),
         findsOneWidget,
       );
+      expect(find.text('File identici da registrare: 1'), findsOneWidget);
       await tester.ensureVisible(find.text('Altre azioni'));
       await tester.tap(find.text('Altre azioni'));
       await tester.pumpAndSettle();
@@ -543,8 +544,14 @@ void main() {
       find.text('Riconosci file già identici'),
       200,
     );
-    await tester.tap(find.text('Riconosci file già identici'));
-    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Riconosci file già identici'),
+          )
+          .onPressed,
+      isNull,
+    );
     expect(history.entries, isEmpty);
     expect(guard.busy, isFalse);
     expect(

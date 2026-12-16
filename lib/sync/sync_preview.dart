@@ -47,12 +47,16 @@ class SyncPreviewResult {
     this.emptyDirectoriesNotSynced = const [],
     this.localEmptyDirectories = const [],
     this.remoteEmptyDirectories = const [],
+    this.matchingUntrackedFiles = 0,
   });
   final List<PreviewItem> items;
   final List<String> unsupported;
   final List<String> emptyDirectoriesNotSynced;
   final List<String> localEmptyDirectories;
   final List<String> remoteEmptyDirectories;
+
+  /// Matching content without a recorded baseline or an upload to reconcile.
+  final int matchingUntrackedFiles;
 }
 
 /// Plans actions from complete snapshots without mutating either side or history.
@@ -184,6 +188,7 @@ class SyncPreview {
       return null;
     }
 
+    var matchingUntrackedFiles = 0;
     for (final path in paths) {
       final action = const SyncPlanner().decide(
         direction: direction,
@@ -202,6 +207,13 @@ class SyncPreview {
           (remoteFile == null ||
               (canResume != null &&
                   await canResume!(path, local[path]!, remoteFile)));
+      if (previous[path] == null &&
+          local[path] != null &&
+          remoteVersion != null &&
+          local[path]!.fingerprint == remoteVersion.fingerprint &&
+          !candidate) {
+        matchingUntrackedFiles++;
+      }
       if (action != SyncAction.none || candidate) {
         PreviewConflictReason? conflictReason;
         final baseline = previous[path];
@@ -303,6 +315,7 @@ class SyncPreview {
       emptyDirectoriesNotSynced: List.unmodifiable(emptyWarnings),
       localEmptyDirectories: List.unmodifiable(localEmpty),
       remoteEmptyDirectories: List.unmodifiable(remoteEmpty),
+      matchingUntrackedFiles: matchingUntrackedFiles,
     );
   }
 
