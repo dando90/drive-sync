@@ -275,6 +275,61 @@ void main() {
     expect(result.items.single.newRemoteFile, isFalse);
     expect(history.saved, isFalse);
   });
+  test('shows destination edits and deletions in one-way previews', () async {
+    final old = FileVersion(fingerprint: 'old', modifiedAt: DateTime.utc(2024));
+    final changed = FileVersion(
+      fingerprint: 'changed',
+      modifiedAt: DateTime.utc(2025),
+    );
+    for (final direction in [
+      SyncDirection.localToCloud,
+      SyncDirection.cloudToLocal,
+    ]) {
+      for (final deleted in [false, true]) {
+        final destination = deleted ? null : changed;
+        final local = direction == SyncDirection.localToCloud
+            ? old
+            : destination;
+        final remote = direction == SyncDirection.cloudToLocal
+            ? old
+            : destination;
+        final history = History()
+          ..values['file.txt'] = PreviousVersions(local: old, cloud: old);
+        final result =
+            await SyncPreview(
+              localScan: () async => LocalSnapshot(
+                files: [
+                  if (local != null)
+                    StoredFile(path: 'file.txt', version: local),
+                ],
+              ),
+              driveScan: () async => DriveInventoryResult(
+                files: [
+                  if (remote != null)
+                    DriveBinaryFile(
+                      id: 'id',
+                      path: 'file.txt',
+                      modifiedAt: remote.modifiedAt,
+                      size: 1,
+                      sha256: null,
+                    ),
+                ],
+                unsupported: const [],
+              ),
+              checksum: (_, __) async => remote!.fingerprint,
+              history: history,
+            ).inspect(
+              pairId: 'pair',
+              direction: direction,
+              networkPermitted: () => true,
+            );
+        expect(result.items.single.action, SyncAction.conflict);
+        expect(result.items.single.newRemoteFile, isFalse);
+        expect(result.items.single.newLocalFile, isNull);
+        expect(history.saved, isFalse);
+      }
+    }
+  });
   test(
     'offers recovery for a matching reservation in a nested folder',
     () async {

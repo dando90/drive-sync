@@ -96,7 +96,11 @@ class SyncPlanner {
       return SyncAction.conflict;
     }
     if (direction == SyncDirection.localToCloud) {
-      if (!localChanged) return SyncAction.none;
+      // Do not silently hide a destination edit or deletion. A one-way pair
+      // cannot propagate it backwards, but it still needs the user's review.
+      if (!localChanged) {
+        return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
+      }
       if (local == null) {
         if (cloudChanged && cloud != null) return SyncAction.conflict;
         return cloud == null ? SyncAction.none : SyncAction.deleteCloud;
@@ -112,7 +116,9 @@ class SyncPlanner {
       return _same(local, cloud) ? SyncAction.none : SyncAction.upload;
     }
     if (direction == SyncDirection.cloudToLocal) {
-      if (!cloudChanged) return SyncAction.none;
+      if (!cloudChanged) {
+        return _same(local, cloud) ? SyncAction.none : SyncAction.conflict;
+      }
       if (cloud == null) {
         if (localChanged && local != null) return SyncAction.conflict;
         return local == null ? SyncAction.none : SyncAction.deleteLocal;

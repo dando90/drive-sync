@@ -391,7 +391,7 @@ void main() {
     },
   );
   test(
-    'ignored destination changes are not silently adopted as history',
+    'destination changes are reported and not silently adopted as history',
     () async {
       local.files['a'] = 'old';
       cloud.files['a'] = 'old';
@@ -402,11 +402,12 @@ void main() {
       );
       cloud.files['a'] = 'remote-new';
       cloud.modified['a'] = DateTime.utc(2026);
-      await engine.run(
+      final destinationEdit = await engine.run(
         pairId: '1',
         direction: SyncDirection.localToCloud,
         networkPermitted: () => true,
       );
+      expect(destinationEdit.conflicts, ['a']);
       expect(history.histories['1']!['a']!.cloud!.fingerprint, 'old');
       local.files['a'] = 'local-new';
       local.modified['a'] = DateTime.utc(2025);

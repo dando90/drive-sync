@@ -187,9 +187,36 @@ void main() {
         cloud: null,
         previous: baseline,
       ),
-      SyncAction.none,
+      SyncAction.conflict,
     );
   });
+  test(
+    'one-way destination divergence is reported without reverse transfer',
+    () {
+      final touched = FileVersion(
+        fingerprint: 'old',
+        modifiedAt: DateTime.utc(2025),
+      );
+      for (final (direction, local, cloud, expected) in [
+        (SyncDirection.localToCloud, old, newer, SyncAction.conflict),
+        (SyncDirection.localToCloud, old, null, SyncAction.conflict),
+        (SyncDirection.localToCloud, old, touched, SyncAction.none),
+        (SyncDirection.cloudToLocal, newer, old, SyncAction.conflict),
+        (SyncDirection.cloudToLocal, null, old, SyncAction.conflict),
+        (SyncDirection.cloudToLocal, touched, old, SyncAction.none),
+      ]) {
+        expect(
+          planner.decide(
+            direction: direction,
+            local: local,
+            cloud: cloud,
+            previous: baseline,
+          ),
+          expected,
+        );
+      }
+    },
+  );
   test('modifica concorrente e cancellazione genera un conflitto', () {
     expect(
       planner.decide(
