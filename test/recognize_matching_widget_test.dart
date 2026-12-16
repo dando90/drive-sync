@@ -189,6 +189,9 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Accedi e calcola anteprima'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Dettagli dei file'));
+      await tester.tap(find.text('Dettagli dei file'));
+      await tester.pumpAndSettle();
       final button = find.text('Prova download');
       await tester.scrollUntilVisible(button, 100);
       await tester.ensureVisible(button);
@@ -300,6 +303,9 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('Accedi e calcola anteprima'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Altre azioni'));
+        await tester.tap(find.text('Altre azioni'));
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Riconosci file già identici'),
           120,
@@ -404,22 +410,31 @@ void main() {
       await tester.ensureVisible(find.text('Accedi e calcola anteprima'));
       await tester.tap(find.text('Accedi e calcola anteprima'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Operazioni previste: 0'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Nessun file da trasferire o cartella vuota da creare.'),
+        200,
+      );
       expect(history.entries, isEmpty);
-      expect(find.text('Operazioni previste: 0'), findsOneWidget);
+      expect(
+        find.text('Nessun file da trasferire o cartella vuota da creare.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Altre azioni'));
+      await tester.tap(find.text('Altre azioni'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Riconosci file già identici'),
         120,
       );
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
+      await tester.tap(find.text('Riconosci file già identici'));
+      await tester.pump();
+      expect(history.entries, isEmpty);
+      expect(guard.busy, isFalse);
       expect(
-        tester
-            .widget<TextButton>(
-              find.widgetWithText(TextButton, 'Riconosci file già identici'),
-            )
-            .onPressed,
-        isNull,
+        find.text('Nessun file da trasferire o cartella vuota da creare.'),
+        findsOneWidget,
       );
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
@@ -439,7 +454,10 @@ void main() {
         find.textContaining('Nuove corrispondenze registrate: 1'),
         findsOneWidget,
       );
-      expect(find.text('Operazioni previste: 0'), findsNothing);
+      expect(
+        find.text('Nessun file da trasferire o cartella vuota da creare.'),
+        findsNothing,
+      );
       expect(guard.busy, isFalse);
       expect(requests, greaterThan(0));
       await tester.pumpWidget(const SizedBox());
@@ -517,6 +535,9 @@ void main() {
     await tester.pump();
     await tester.ensureVisible(find.text('Accedi e calcola anteprima'));
     await tester.tap(find.text('Accedi e calcola anteprima'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Altre azioni'));
+    await tester.tap(find.text('Altre azioni'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Riconosci file già identici'),

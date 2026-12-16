@@ -204,7 +204,16 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('Accedi e calcola anteprima'));
         await tester.pumpAndSettle();
+        if (mixed) {
+          expect(find.text('File da caricare: 2'), findsOneWidget);
+          expect(find.text('File da scaricare: 1'), findsOneWidget);
+        }
         final before = requests;
+        if (!mixed) {
+          await tester.ensureVisible(find.text('Altre azioni'));
+          await tester.tap(find.text('Altre azioni'));
+          await tester.pumpAndSettle();
+        }
         final upload = find.text(
           mixed
               ? 'Sincronizza nuovi file per prova'

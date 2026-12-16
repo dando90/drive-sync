@@ -146,6 +146,13 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Accedi e calcola anteprima'));
     await tester.pumpAndSettle();
+    expect(find.text('File da caricare: 0'), findsOneWidget);
+    expect(find.text('File da scaricare: 0'), findsOneWidget);
+    expect(find.text('Cartelle vuote da creare: 1'), findsOneWidget);
+    expect(
+      find.text('Nessun file da trasferire o cartella vuota da creare.'),
+      findsNothing,
+    );
     final button = find.text('Crea cartelle vuote sul telefono per prova');
     await tester.ensureVisible(button);
     await tester.tap(button);
@@ -223,6 +230,9 @@ void main() {
         network.events.add(NetworkKind.wifi);
         await tester.pump();
         await tester.tap(find.text('Accedi e calcola anteprima'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Altre azioni'));
+        await tester.tap(find.text('Altre azioni'));
         await tester.pumpAndSettle();
         final batch = find.text('Scarica tutti i file disponibili per prova');
         await tester.ensureVisible(batch);

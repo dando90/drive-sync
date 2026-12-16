@@ -1748,31 +1748,29 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            'Sola lettura: questa anteprima non modifica file. I risultati possono cambiare se i file vengono modificati.',
+            'L’anteprima non modifica i file. Usa cartelle di prova e mantieni l’app in primo piano durante i trasferimenti.',
           ),
           const Text(
-            'Prova manuale: puoi caricare o riprendere i file nuovi nella cartella Drive scelta. I file già esistenti non vengono sostituiti. Durante il caricamento lo schermo rimane acceso: mantieni l’app in primo piano.',
+            'Sono disponibili solo nuovi file e cartelle vuote; aggiornamenti ed eliminazioni non sono ancora attivi.',
           ),
-          const Text(
-            'Le cartelle necessarie ai file possono essere create su Drive; le cartelle vuote locali possono essere create separatamente.',
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Per confrontare alcuni file senza impronta, potrebbe essere necessario leggerne il contenuto da Drive.',
-          ),
-          const SizedBox(height: 8),
           if (kDebugMode &&
               defaultTargetPlatform == TargetPlatform.android) ...[
-            const Text(
-              'Diagnostica download: scegli un file di prova già presente nella cartella sul telefono associata alla coppia. I file presenti solo su Drive non sono disponibili per questa verifica. La verifica non scrive contenuti.',
-            ),
-            TextButton(
-              onPressed: !_busy ? _probeLocalAppend : null,
-              child: const Text('Verifica compatibilità download'),
-            ),
-            TextButton(
-              onPressed: !_busy ? _probeDisposableAppend : null,
-              child: const Text('Prova scrittura in cartella di test'),
+            ExpansionTile(
+              key: const ValueKey('preview-diagnostics'),
+              title: const Text('Strumenti di diagnostica'),
+              children: [
+                const Text(
+                  'La verifica di compatibilità richiede un file già presente sul telefono. La prova di scrittura usa una cartella vuota dedicata.',
+                ),
+                TextButton(
+                  onPressed: !_busy ? _probeLocalAppend : null,
+                  child: const Text('Verifica compatibilità download'),
+                ),
+                TextButton(
+                  onPressed: !_busy ? _probeDisposableAppend : null,
+                  child: const Text('Prova scrittura in cartella di test'),
+                ),
+              ],
             ),
             if (_probeMessage != null) Text(_probeMessage!),
             const SizedBox(height: 8),
@@ -1895,16 +1893,32 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             ],
           ],
           if (_result != null) ...[
-            Text('Operazioni previste: ${_result!.items.length}'),
-            const Text(
-              'Puoi registrare i file già identici su telefono e Drive. I file non vengono modificati e le eliminazioni non sono ancora attive.',
+            const SizedBox(height: 12),
+            Text(
+              'Risultato dell’anteprima',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            TextButton(
-              onPressed: _allowed && !_busy && _foreground
-                  ? _recognizeMatchingFiles
-                  : null,
-              child: const Text('Riconosci file già identici'),
+            Text(
+              'File da caricare: ${_result!.items.where((item) => item.newRemoteFile).length}',
             ),
+            Text(
+              'File da scaricare: ${_result!.items.where((item) => item.newLocalFile != null).length}',
+            ),
+            Text(
+              'Cartelle vuote da creare: ${_result!.localEmptyDirectories.length + _result!.remoteEmptyDirectories.length}',
+            ),
+            if (_result!.items.any(
+              (item) => !item.newRemoteFile && item.newLocalFile == null,
+            ))
+              Text(
+                'Altri file da controllare: ${_result!.items.where((item) => !item.newRemoteFile && item.newLocalFile == null).length}',
+              ),
+            if (_result!.items.isEmpty &&
+                _result!.emptyDirectoriesNotSynced.isEmpty &&
+                _result!.unsupported.isEmpty)
+              const Text(
+                'Nessun file da trasferire o cartella vuota da creare.',
+              ),
             if (_services.experimentalDownload != null &&
                 _result!.items.any(
                   (item) => item.newRemoteFile || item.newLocalFile != null,
@@ -1915,80 +1929,109 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                     : null,
                 child: const Text('Sincronizza nuovi file per prova'),
               ),
-            if (_result!.items.any((item) => item.newRemoteFile))
-              FilledButton(
-                onPressed: _allowed && !_busy && _foreground
-                    ? () => _uploadItems(
-                        _result!.items
-                            .where((item) => item.newRemoteFile)
-                            .toList(),
-                      )
-                    : null,
-                child: const Text('Carica tutti i file disponibili'),
-              ),
-            if (_services.experimentalDownload != null &&
-                _result!.items.any((item) => item.newLocalFile != null))
-              FilledButton(
-                onPressed: _allowed && !_busy && _foreground
-                    ? () => _experimentalDownloads(
-                        _result!.items
-                            .where((item) => item.newLocalFile != null)
-                            .map(
-                              (item) =>
-                                  (path: item.path, preview: item.newLocalFile),
-                            )
-                            .toList(),
-                      )
-                    : null,
-                child: const Text('Scarica tutti i file disponibili per prova'),
-              ),
-            for (final item in _result!.items) ...[
-              ListTile(
-                title: Text(item.path),
-                subtitle: Text(
-                  item.action == SyncAction.upload &&
-                          item.remoteExists &&
-                          !item.newRemoteFile
-                      ? 'File già presente su Drive: aggiornamento non ancora disponibile'
-                      : item.action == SyncAction.download &&
-                            item.newLocalFile == null
-                      ? 'Aggiornamento o ripristino sul telefono'
-                      : _label(item.action),
+            ExpansionTile(
+              key: const ValueKey('preview-actions'),
+              title: const Text('Altre azioni'),
+              children: [
+                const Text(
+                  'Il riconoscimento registra i file già identici senza modificarli.',
                 ),
-                trailing: item.newRemoteFile
-                    ? TextButton(
-                        onPressed: _allowed && !_busy
-                            ? () => _uploadItems([item])
-                            : null,
-                        child: const Text('Carica / riprendi'),
-                      )
-                    : _services.openDownloadProbeDirectory != null &&
-                          item.newLocalFile != null &&
-                          item.newLocalFile!.size <= _downloadProbeMaxBytes
-                    ? TextButton(
-                        onPressed: _allowed && !_busy && _foreground
-                            ? () => _probeDownload(item)
-                            : null,
-                        child: const Text('Prova download'),
-                      )
-                    : null,
-              ),
-              if (item.newLocalFile != null &&
-                  _services.experimentalDownload != null &&
-                  item.missingLocalParent != null)
-                Text(
-                  'Sarà creata sul telefono la cartella: ${item.missingLocalParent}',
-                ),
-              if (item.newLocalFile != null &&
-                  _services.experimentalDownload != null)
                 TextButton(
                   onPressed: _allowed && !_busy && _foreground
-                      ? () =>
-                            _experimentalDownload(item.path, item.newLocalFile)
+                      ? _recognizeMatchingFiles
                       : null,
-                  child: Text('Scarica per prova: ${item.path}'),
+                  child: const Text('Riconosci file già identici'),
                 ),
-            ],
+                if (_result!.items.any((item) => item.newRemoteFile))
+                  FilledButton(
+                    onPressed: _allowed && !_busy && _foreground
+                        ? () => _uploadItems(
+                            _result!.items
+                                .where((item) => item.newRemoteFile)
+                                .toList(),
+                          )
+                        : null,
+                    child: const Text('Carica tutti i file disponibili'),
+                  ),
+                if (_services.experimentalDownload != null &&
+                    _result!.items.any((item) => item.newLocalFile != null))
+                  FilledButton(
+                    onPressed: _allowed && !_busy && _foreground
+                        ? () => _experimentalDownloads(
+                            _result!.items
+                                .where((item) => item.newLocalFile != null)
+                                .map(
+                                  (item) => (
+                                    path: item.path,
+                                    preview: item.newLocalFile,
+                                  ),
+                                )
+                                .toList(),
+                          )
+                        : null,
+                    child: const Text(
+                      'Scarica tutti i file disponibili per prova',
+                    ),
+                  ),
+              ],
+            ),
+            if (_result!.items.isNotEmpty)
+              ExpansionTile(
+                key: const ValueKey('preview-files'),
+                title: const Text('Dettagli dei file'),
+                children: [
+                  for (final item in _result!.items) ...[
+                    ListTile(
+                      title: Text(item.path),
+                      subtitle: Text(
+                        item.action == SyncAction.upload &&
+                                item.remoteExists &&
+                                !item.newRemoteFile
+                            ? 'File già presente su Drive: aggiornamento non ancora disponibile'
+                            : item.action == SyncAction.download &&
+                                  item.newLocalFile == null
+                            ? 'Aggiornamento o ripristino sul telefono'
+                            : _label(item.action),
+                      ),
+                      trailing: item.newRemoteFile
+                          ? TextButton(
+                              onPressed: _allowed && !_busy
+                                  ? () => _uploadItems([item])
+                                  : null,
+                              child: const Text('Carica / riprendi'),
+                            )
+                          : _services.openDownloadProbeDirectory != null &&
+                                item.newLocalFile != null &&
+                                item.newLocalFile!.size <=
+                                    _downloadProbeMaxBytes
+                          ? TextButton(
+                              onPressed: _allowed && !_busy && _foreground
+                                  ? () => _probeDownload(item)
+                                  : null,
+                              child: const Text('Prova download'),
+                            )
+                          : null,
+                    ),
+                    if (item.newLocalFile != null &&
+                        _services.experimentalDownload != null &&
+                        item.missingLocalParent != null)
+                      Text(
+                        'Sarà creata sul telefono la cartella: ${item.missingLocalParent}',
+                      ),
+                    if (item.newLocalFile != null &&
+                        _services.experimentalDownload != null)
+                      TextButton(
+                        onPressed: _allowed && !_busy && _foreground
+                            ? () => _experimentalDownload(
+                                item.path,
+                                item.newLocalFile,
+                              )
+                            : null,
+                        child: Text('Scarica per prova: ${item.path}'),
+                      ),
+                  ],
+                ],
+              ),
             if (_result!.emptyDirectoriesNotSynced.isNotEmpty) ...[
               const Text('Cartelle vuote da controllare:'),
               if (_result!.localEmptyDirectories.isNotEmpty)

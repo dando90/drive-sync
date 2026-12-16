@@ -103,6 +103,8 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.text('Strumenti di diagnostica'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Verifica compatibilità download'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -141,7 +143,10 @@ void main() {
       );
       await tester.tap(find.text('Prova scrittura in cartella di test'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('cartella vuota dedicata'), findsOneWidget);
+      expect(
+        find.textContaining('Scegli una cartella vuota dedicata'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Annulla'));
       await tester.pumpAndSettle();
       expect(folders.disposableTree, isNull);
