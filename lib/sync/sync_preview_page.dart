@@ -676,6 +676,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _transferCancellable = true;
       _stopRequested = false;
       _error = null;
+      _baselineMessage = null;
       _uploadProgress = null;
       _fileProgress = null;
       _uploading = true;
@@ -734,13 +735,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           final cleanup = result.cleanupPending
               ? ' Alcune informazioni temporanee non sono state eliminate.'
               : '';
-          _error = _stopRequested
-              ? 'Interruzione richiesta. File completati: ${result.completed}. Ricalcola l’anteprima per verificare e riprendere.$cleanup'
-              : result.failedPath == null
-              ? '${result.completed} file caricati e verificati su Google Drive.$cleanup'
-              : _interruptedByBackground
-              ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. File completati: ${result.completed}. Riapri l’app e ricalcola l’anteprima per riprendere.$cleanup'
-              : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
+          if (result.failedPath == null && !_stopRequested) {
+            _baselineMessage =
+                '${result.completed} file caricati e verificati su Google Drive.$cleanup';
+          } else {
+            _error = _stopRequested
+                ? 'Interruzione richiesta. File completati: ${result.completed}. Ricalcola l’anteprima per verificare e riprendere.$cleanup'
+                : _interruptedByBackground
+                ? 'Caricamento in pausa perché l’app non era più in primo piano o il telefono è stato bloccato. File completati: ${result.completed}. Riapri l’app e ricalcola l’anteprima per riprendere.$cleanup'
+                : 'Caricamento interrotto su ${result.failedPath}: ${uploadErrorMessage(result.error!)} File completati: ${result.completed}.$cleanup';
+          }
         });
       }
     } catch (error) {
@@ -935,6 +939,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _uploading = true;
       _interruptedByBackground = false;
       _error = null;
+      _baselineMessage = null;
     });
     PolicyHttpClient? client;
     var completed = 0;
@@ -1023,7 +1028,8 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       state = ManualRunState.completed;
       if (mounted) {
         setState(
-          () => _error = '$completed cartelle create o già presenti su Drive.',
+          () => _baselineMessage =
+              '$completed cartelle create o già presenti su Drive.',
         );
       }
     } catch (error) {

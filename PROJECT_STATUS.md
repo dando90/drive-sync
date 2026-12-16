@@ -63,6 +63,8 @@ MVP Flutter per Android/Pixel: sincronizzare coppie di cartelle con Google Drive
 
 ## Ultima prova e build
 
+Corretti i messaggi dei caricamenti manuali e della creazione di cartelle su Drive: un esito riuscito usa il normale riepilogo anziché lo stile rosso riservato agli errori; l'esito precedente viene cancellato all'avvio di una nuova operazione. Dieci test mirati e analisi Dart passati, compreso un caricamento simulato dalla schermata. La modifica è successiva all'APK dell'anteprima semplificata e non è ancora stata verificata sul Pixel.
+
 Riorganizzata la schermata di anteprima dopo l'osservazione degli screenshot del Pixel: riepilogo distinto per file da caricare e scaricare, cartelle vuote e altri file da controllare; azione principale in evidenza; diagnostica, azioni secondarie e dettagli dei file in sezioni richiudibili. Le operazioni pendenti restano visibili. Superati 384 test Flutter e analisi Dart; build debug `build/app/outputs/flutter-apk/drivesync-anteprima-semplificata-debug.apk` riuscita e firma uguale all'APK precedente. I test includono il caso con zero file e una cartella vuota; le verifiche di navigazione sono simulate e la nuova interfaccia deve ancora essere provata sul Pixel.
 
 Il 16 dicembre l'utente ha riferito l'esito positivo della prova sul Pixel con l'APK `drivesync-sincronizzazione-unica-debug.apk`: i file sono stati trasferiti correttamente in entrambe le direzioni, le cartelle vuote sono state create e la successiva anteprima non mostra più operazioni. La prova riguarda questi trasferimenti e la creazione delle cartelle; non verifica l'interruzione manuale, aggiornamenti, eliminazioni o pianificazione periodica.

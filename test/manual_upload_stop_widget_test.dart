@@ -262,7 +262,7 @@ void main() {
       },
     );
   }
-  for (final mode in ['both', 'upload', 'download']) {
+  for (final mode in ['both', 'upload', 'download', 'upload_direct']) {
     testWidgets('new file action transfers the eligible directions: $mode', (
       tester,
     ) async {
@@ -367,7 +367,7 @@ void main() {
                 }
                 return http.Response(
                   jsonEncode({
-                    'files': mode == 'upload'
+                    'files': mode == 'upload' || mode == 'upload_direct'
                         ? []
                         : [
                             {
@@ -392,15 +392,28 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Accedi e calcola anteprima'));
       await tester.pumpAndSettle();
-      final sync = find.text('Sincronizza nuovi file per prova');
+      if (mode == 'upload_direct') {
+        await tester.ensureVisible(find.text('Altre azioni'));
+        await tester.tap(find.text('Altre azioni'));
+        await tester.pumpAndSettle();
+      }
+      final sync = find.text(
+        mode == 'upload_direct'
+            ? 'Carica tutti i file disponibili'
+            : 'Sincronizza nuovi file per prova',
+      );
       await tester.ensureVisible(sync);
       await tester.tap(sync);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continua la prova'));
+      if (mode != 'upload_direct') {
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continua la prova'));
+      }
+      final successText = mode == 'upload_direct'
+          ? 'file caricati e verificati su Google Drive'
+          : 'File di prova verificati';
       for (
         var i = 0;
-        i < 100 &&
-            find.textContaining('File di prova verificati').evaluate().isEmpty;
+        i < 100 && find.textContaining(successText).evaluate().isEmpty;
         i++
       ) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -409,19 +422,27 @@ void main() {
         );
       }
       expect(
-        find.textContaining('File di prova verificati'),
+        find.textContaining(successText),
         findsOneWidget,
         reason: 'Requests: $requestsMade',
       );
-      expect(downloads.calls, mode == 'upload' ? 0 : 1);
+      expect(
+        downloads.calls,
+        mode == 'upload' || mode == 'upload_direct' ? 0 : 1,
+      );
       expect(uploaded, mode != 'download');
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining(
-          '${mode == 'download' ? 0 : 1} caricati e ${mode == 'upload' ? 0 : 1} scaricati',
-        ),
-        findsOneWidget,
-      );
+      if (mode == 'upload_direct') {
+        final message = tester.widget<Text>(find.textContaining(successText));
+        expect(message.style?.color, isNull);
+      } else {
+        expect(
+          find.textContaining(
+            '${mode == 'download' ? 0 : 1} caricati e ${mode == 'upload' ? 0 : 1} scaricati',
+          ),
+          findsOneWidget,
+        );
+      }
       await tester.pumpWidget(const SizedBox());
     });
   }
