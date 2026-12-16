@@ -382,7 +382,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         .where((item) => item.newLocalFile != null)
         .map((item) => (path: item.path, preview: item.newLocalFile))
         .toList();
-    if (uploads.isEmpty || downloads.isEmpty) return;
+    if (uploads.isEmpty && downloads.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -403,25 +403,30 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       ),
     );
     if (confirmed != true || !mounted) return;
-    if (!await _uploadItems(uploads) || !mounted) return;
-    if (!_allowed ||
-        !_foreground ||
-        _signIn.accountId != widget.pair.driveAccountId) {
-      setState(
-        () => _error =
-            'Caricamenti verificati, ma download non avviati. Controlla rete e account, poi ricalcola l’anteprima.',
-      );
+    if (uploads.isNotEmpty && (!await _uploadItems(uploads) || !mounted)) {
       return;
     }
-    final downloaded = await _experimentalDownloads(
-      downloads,
-      alreadyConfirmed: true,
-    );
-    if (downloaded && mounted) {
-      setState(
-        () => _baselineMessage =
-            'File di prova verificati: ${uploads.length} caricati e ${downloads.length} scaricati. Calcola di nuovo l’anteprima.',
-      );
+    if (downloads.isNotEmpty) {
+      if (!_allowed ||
+          !_foreground ||
+          _signIn.accountId != widget.pair.driveAccountId) {
+        setState(
+          () => _error =
+              'Download non avviati. Controlla rete e account, poi ricalcola l’anteprima.',
+        );
+        return;
+      }
+      if (!await _experimentalDownloads(downloads, alreadyConfirmed: true) ||
+          !mounted) {
+        return;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _baselineMessage =
+            'File di prova verificati: ${uploads.length} caricati e ${downloads.length} scaricati. Calcola di nuovo l’anteprima.';
+      });
     }
   }
 
@@ -1901,8 +1906,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
               child: const Text('Riconosci file già identici'),
             ),
             if (_services.experimentalDownload != null &&
-                _result!.items.any((item) => item.newRemoteFile) &&
-                _result!.items.any((item) => item.newLocalFile != null))
+                _result!.items.any(
+                  (item) => item.newRemoteFile || item.newLocalFile != null,
+                ))
               FilledButton(
                 onPressed: _allowed && !_busy && _foreground
                     ? () => _syncNewFiles(_result!.items)
