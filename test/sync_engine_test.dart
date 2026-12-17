@@ -98,6 +98,7 @@ class MemoryStore implements ConditionalFileStore {
 
 class MemoryHistory implements SyncHistory {
   final Map<String, Map<String, PreviousVersions>> histories = {};
+  int saves = 0;
   @override
   Future<Map<String, PreviousVersions>> load(String pairId) async =>
       histories[pairId] ?? {};
@@ -106,6 +107,7 @@ class MemoryHistory implements SyncHistory {
     String pairId,
     Map<String, PreviousVersions> versions,
   ) async {
+    saves++;
     histories[pairId] = Map.of(versions);
   }
 }
@@ -121,6 +123,46 @@ void main() {
     history = MemoryHistory();
     engine = SyncEngine(local: local, cloud: cloud, history: history);
   });
+
+  test(
+    'unchanged tracked files need only one scan per side and no history writes',
+    () async {
+      for (var i = 0; i < 50; i++) {
+        local.files['file$i'] = 'content$i';
+        cloud.files['file$i'] = 'content$i';
+      }
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      local.scans = 0;
+      cloud.scans = 0;
+      history.saves = 0;
+      final actions = <SyncAction>[];
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+        onProgress: (_, action) => actions.add(action),
+      );
+      expect(report.completed, 0);
+      expect(report.conflicts, isEmpty);
+      expect(actions, everyElement(SyncAction.none));
+      expect(actions, hasLength(50));
+      expect(local.scans, 1);
+      expect(cloud.scans, 1);
+      expect(history.saves, 0);
+      local.files['file0'] = 'changed';
+      final next = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(next.completed, 1);
+      expect(cloud.files['file0'], 'changed');
+    },
+  );
 
   test(
     'does not overwrite a content edit with a newer timestamp-only change',
@@ -190,6 +232,56 @@ void main() {
       expect(report.completed, 0);
       expect(cloud.files['a'], 'original');
       expect(local.files, isEmpty);
+    },
+  );
+
+  test(
+    'ignored destination-only files need no per-file scans or history writes',
+    () async {
+      for (var i = 0; i < 50; i++) {
+        cloud.files['file$i'] = 'content$i';
+      }
+      final report = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      expect(report.completed, 0);
+      expect(report.conflicts, isEmpty);
+      expect(local.scans, 1);
+      expect(cloud.scans, 1);
+      expect(history.saves, 0);
+      expect(cloud.files, hasLength(50));
+    },
+  );
+
+  test(
+    'a change after an unchanged scan remains visible on the next run',
+    () async {
+      local.files['a'] = 'old';
+      cloud.files['a'] = 'old';
+      await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      history.saves = 0;
+      final first = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+        onProgress: (_, __) => local.files['a'] = 'new',
+      );
+      expect(first.completed, 0);
+      expect(history.saves, 0);
+      expect(history.histories['1']!['a']!.local!.fingerprint, 'old');
+      final second = await engine.run(
+        pairId: '1',
+        direction: SyncDirection.bidirectional,
+        networkPermitted: () => true,
+      );
+      expect(second.completed, 1);
+      expect(cloud.files['a'], 'new');
     },
   );
 

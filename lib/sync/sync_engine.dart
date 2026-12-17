@@ -60,6 +60,26 @@ class SyncEngine {
         conflicts.add(path);
         continue;
       }
+      // A one-sided entry ignored by the direction cannot become a common
+      // baseline. Since it causes no mutation, no per-file rescan is needed.
+      if (action == SyncAction.none && !_same(localVersion, cloudVersion)) {
+        continue;
+      }
+      // The persisted shared baseline already describes both snapshots. No
+      // transfer or history write is needed; a later change remains visible to
+      // the next scan. Newly matched or metadata-changed files still go through
+      // the verification below before their baseline can be recorded.
+      final old = previous[path];
+      if (action == SyncAction.none &&
+          localVersion != null &&
+          cloudVersion != null &&
+          old?.local != null &&
+          old?.cloud != null &&
+          _same(localVersion, cloudVersion) &&
+          _unchanged(localVersion, old!.local) &&
+          _unchanged(cloudVersion, old.cloud)) {
+        continue;
+      }
       // Re-read metadata before mutating: a stale scan must not overwrite edits.
       if (action != SyncAction.none) {
         final currentLocalSnapshot = _index(await local.scanSnapshot());
