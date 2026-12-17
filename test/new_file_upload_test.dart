@@ -318,6 +318,51 @@ void main() {
       expect(history.values['file.txt']!.local!.fingerprint, digest);
       expect(remote.createRequests, 1);
       expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      intents.failFinish = false;
+      await upload.recoverCompletedCleanup(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        networkPermitted: () => true,
+        verifyParent: () async => true,
+      );
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isFalse);
+      expect(history.values['file.txt']!.local!.fingerprint, digest);
+      expect(remote.createRequests, 1);
+    },
+  );
+
+  test(
+    'cleanup recovery refuses a different intent or missing baseline',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      Future<void> recover() => upload.recoverCompletedCleanup(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        networkPermitted: () => true,
+        verifyParent: () async => true,
+      );
+      await expectLater(recover(), throwsStateError);
+      history.values['file.txt'] = PreviousVersions(
+        local: FileVersion(
+          fingerprint: 'a' * 64,
+          modifiedAt: DateTime.utc(2025),
+        ),
+        cloud: FileVersion(
+          fingerprint: 'a' * 64,
+          modifiedAt: DateTime.utc(2025),
+        ),
+      );
+      await expectLater(recover(), throwsStateError);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      expect(guard.held, isFalse);
+      expect(remote.createRequests, 1);
     },
   );
 

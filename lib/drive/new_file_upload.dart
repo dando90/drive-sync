@@ -51,6 +51,70 @@ class NewFileUpload {
   final DriveChecksumResolver checksum;
   final UploadIntentStore intents;
 
+  /// Complete only the local cleanup of an upload already recorded as
+  /// successful. Never creates, overwrites or removes a Drive file.
+  Future<void> recoverCompletedCleanup({
+    required String pairId,
+    required String expectedAccountId,
+    required String? Function() currentAccountId,
+    required String parentId,
+    required String relativePath,
+    required bool Function() networkPermitted,
+    required Future<bool> Function() verifyParent,
+  }) async {
+    bool allowed() =>
+        networkPermitted() &&
+        expectedAccountId.isNotEmpty &&
+        currentAccountId() == expectedAccountId;
+    if (!allowed()) throw StateError('Rete o account non consentiti');
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) throw StateError('Sincronizzazione già attiva');
+    try {
+      final previous = (await history.load(pairId))[relativePath];
+      final local = previous?.local;
+      final cloud = previous?.cloud;
+      if (local == null ||
+          cloud == null ||
+          local.fingerprint != cloud.fingerprint ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(local.fingerprint) ||
+          !await intents.hasPendingUpload(pairId, relativePath)) {
+        throw StateError('Pulizia non disponibile per questo caricamento');
+      }
+      if (!allowed()) throw StateError('Rete o account non consentiti');
+      final parent = await lookup.canonicalFolderId(parentId);
+      if (!allowed() || !await verifyParent() || !allowed()) {
+        throw StateError('Cartella Drive o account non disponibili');
+      }
+      final identity = newUploadIdentity(
+        pairId,
+        expectedAccountId,
+        parent,
+        relativePath,
+        local.fingerprint,
+      );
+      final identityHash = sha256.convert(utf8.encode(identity)).toString();
+      // Under the pair lease this verifies the exact existing intent. It does
+      // not allocate a new Drive ID or make a remote mutation.
+      await intents.prepareUpload(
+        pairId: pairId,
+        path: relativePath,
+        identityHash: identityHash,
+        sourceHash: local.fingerprint,
+      );
+      if (!allowed()) throw StateError('Rete o account non consentiti');
+      await uploader.sessions.remove(identity);
+      await ids.release(identity);
+      await intents.finishUpload(
+        pairId: pairId,
+        path: relativePath,
+        identityHash: identityHash,
+        sourceHash: local.fingerprint,
+      );
+    } finally {
+      await lease.release();
+    }
+  }
+
   Future<NewUploadResult> run({
     required String pairId,
     required String expectedAccountId,
