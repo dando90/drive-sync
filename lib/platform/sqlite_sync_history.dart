@@ -30,11 +30,13 @@ class SqliteSyncHistory
     required String path,
     required String identityHash,
     required String sourceHash,
+    DateTime? sourceModifiedAt,
   }) => SqliteUploadIntents(database).prepareUpload(
     pairId: pairId,
     path: path,
     identityHash: identityHash,
     sourceHash: sourceHash,
+    sourceModifiedAt: sourceModifiedAt,
   );
 
   @override
@@ -44,6 +46,12 @@ class SqliteSyncHistory
   @override
   Future<List<String>> pendingUploadPaths(String pairId) =>
       SqliteUploadIntents(database).pendingUploadPaths(pairId);
+
+  @override
+  Future<PendingUploadVersion?> pendingUploadVersion(
+    String pairId,
+    String path,
+  ) => SqliteUploadIntents(database).pendingUploadVersion(pairId, path);
 
   @override
   Future<void> finishUpload({
@@ -183,7 +191,7 @@ class SqliteSyncHistory
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 9,
+      version: 10,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -202,12 +210,13 @@ class SqliteSyncHistory
     await createLocalDirectoryCreationSchema(database);
     await createLocalDirectoryAttemptSchema(database);
     await createUploadIntentSchema(database);
+    await addUploadSourceTimestamp(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 9,
+    int newVersion = 10,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -242,7 +251,15 @@ class SqliteSyncHistory
     if (oldVersion < 9 && newVersion >= 9) {
       await createUploadIntentSchema(database);
     }
+    if (oldVersion < 10 && newVersion >= 10) {
+      await addUploadSourceTimestamp(database);
+    }
   }
+
+  static Future<void> addUploadSourceTimestamp(DatabaseExecutor database) =>
+      database.execute(
+        'ALTER TABLE upload_intents ADD COLUMN source_modified_at_us INTEGER',
+      );
 
   static Future<void> createUploadIntentSchema(DatabaseExecutor database) =>
       database.execute('''

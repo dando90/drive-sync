@@ -31,6 +31,7 @@ class SqliteUploadIntents implements UploadIntentStore {
     required String path,
     required String identityHash,
     required String sourceHash,
+    DateTime? sourceModifiedAt,
   }) async {
     _validate(pairId, path, identityHash, sourceHash);
     await database.transaction((txn) async {
@@ -51,6 +52,9 @@ class SqliteUploadIntents implements UploadIntentStore {
         'path': path,
         'identity_hash': identityHash,
         'source_hash': sourceHash,
+        'source_modified_at_us': sourceModifiedAt
+            ?.toUtc()
+            .microsecondsSinceEpoch,
       });
     });
   }
@@ -85,6 +89,33 @@ class SqliteUploadIntents implements UploadIntentStore {
       orderBy: 'path',
     );
     return rows.map((row) => row['path'] as String).toList(growable: false);
+  }
+
+  @override
+  Future<PendingUploadVersion?> pendingUploadVersion(
+    String pairId,
+    String path,
+  ) async {
+    if (!await hasPendingUpload(pairId, path)) return null;
+    final rows = await database.query(
+      'upload_intents',
+      columns: ['identity_hash', 'source_hash', 'source_modified_at_us'],
+      where: 'pair_id = ? AND path = ?',
+      whereArgs: [pairId, path],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final micros = row['source_modified_at_us'];
+    if (micros != null && micros is! int) {
+      throw const FormatException('Data upload non valida');
+    }
+    return PendingUploadVersion(
+      identityHash: row['identity_hash'] as String,
+      sourceHash: row['source_hash'] as String,
+      sourceModifiedAt: micros == null
+          ? null
+          : DateTime.fromMicrosecondsSinceEpoch(micros as int, isUtc: true),
+    );
   }
 
   @override

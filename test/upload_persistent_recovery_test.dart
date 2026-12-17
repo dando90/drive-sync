@@ -108,4 +108,85 @@ void main() {
       }
     },
   );
+
+  test(
+    'recovers the original baseline after reopening and a local edit',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'upload-old-version-',
+      );
+      final dbPath = '${directory.path}/history.sqlite';
+      Database? db;
+      try {
+        db = await databaseFactoryFfi.openDatabase(dbPath);
+        await SqliteSyncHistory.createSchema(db);
+        final remote = Remote()..dropUploadResponse = true;
+        final vault = MemoryVault();
+        Future<Map<String, String>> headers() async => {};
+        NewFileUpload operation() => NewFileUpload(
+          guard: MemoryGuard(),
+          history: SqliteSyncHistory(db!),
+          intents: SqliteUploadIntents(db),
+          lookup: DriveLookup(
+            client: remote.client,
+            headers: headers,
+            networkPermitted: () => true,
+          ),
+          ids: DriveIdReservations(
+            client: remote.client,
+            headers: headers,
+            vault: vault,
+          ),
+          uploader: ResumableDriveUpload(
+            client: remote.client,
+            headers: headers,
+            sessions: SecureUploadSessions(vault: vault),
+          ),
+          checksum: DriveChecksumResolver(
+            client: remote.client,
+            headers: headers,
+          ),
+        );
+        await expectLater(
+          operation().run(
+            pairId: 'pair',
+            expectedAccountId: 'account',
+            currentAccountId: () => 'account',
+            parentId: 'parent',
+            relativePath: 'file.txt',
+            expectedLocal: version,
+            source: Source(),
+            verifyLocal: () async => version,
+            networkPermitted: () => true,
+          ),
+          throwsA(anything),
+        );
+        await db.close();
+        db = await databaseFactoryFfi.openDatabase(dbPath);
+        final changed = FileVersion(
+          fingerprint: 'c' * 64,
+          modifiedAt: DateTime.utc(2026),
+        );
+        final result = await operation().recoverUploadedVersion(
+          pairId: 'pair',
+          expectedAccountId: 'account',
+          currentAccountId: () => 'account',
+          parentId: 'parent',
+          relativePath: 'file.txt',
+          networkPermitted: () => true,
+          verifyParent: () async => true,
+          verifyLocal: () async => changed,
+        );
+        expect(result.cleanupPending, isFalse);
+        final saved = (await SqliteSyncHistory(db).load('pair'))['file.txt']!;
+        expect(saved.local!.modifiedAt, version.modifiedAt);
+        expect(saved.local!.fingerprint, version.fingerprint);
+        expect(remote.createRequests, 1);
+        expect(vault.values, isEmpty);
+      } finally {
+        await db?.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
 }

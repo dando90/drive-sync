@@ -59,7 +59,7 @@ void main() {
         db = await databaseFactoryFfi.openDatabase(
           path,
           options: OpenDatabaseOptions(
-            version: 9,
+            version: 10,
             onUpgrade: (db, from, to) =>
                 SqliteSyncHistory.upgradeSchema(db, from, to),
           ),
@@ -76,6 +76,77 @@ void main() {
         expect(
           await SqliteUploadIntents(db).hasPendingUpload('pair', 'a'),
           isFalse,
+        );
+      } finally {
+        await db?.close();
+        await dir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'version 9 intents keep unknown source timestamps after migration',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('upload-v9-');
+      final path = '${dir.path}/history.db';
+      Database? db;
+      try {
+        db = await databaseFactoryFfi.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 9,
+            onCreate: (db, _) => SqliteSyncHistory.createUploadIntentSchema(db),
+          ),
+        );
+        await db.insert('upload_intents', {
+          'pair_id': 'pair',
+          'path': 'old',
+          'identity_hash': 'a' * 64,
+          'source_hash': 'b' * 64,
+        });
+        await db.close();
+        db = await databaseFactoryFfi.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 10,
+            onUpgrade: (db, from, to) =>
+                SqliteSyncHistory.upgradeSchema(db, from, to),
+          ),
+        );
+        final index = SqliteUploadIntents(db);
+        expect(
+          (await index.pendingUploadVersion('pair', 'old'))!.sourceModifiedAt,
+          isNull,
+        );
+        final original = DateTime.utc(2025, 3, 5, 12, 34, 56, 789, 123);
+        await index.prepareUpload(
+          pairId: 'pair',
+          path: 'new',
+          identityHash: 'c' * 64,
+          sourceHash: 'd' * 64,
+          sourceModifiedAt: original,
+        );
+        await index.prepareUpload(
+          pairId: 'pair',
+          path: 'new',
+          identityHash: 'c' * 64,
+          sourceHash: 'd' * 64,
+          sourceModifiedAt: DateTime.utc(2026),
+        );
+        expect(
+          (await index.pendingUploadVersion('pair', 'new'))!.sourceModifiedAt,
+          original,
+        );
+        await index.prepareUpload(
+          pairId: 'pair',
+          path: 'old',
+          identityHash: 'a' * 64,
+          sourceHash: 'b' * 64,
+          sourceModifiedAt: original,
+        );
+        expect(
+          (await index.pendingUploadVersion('pair', 'old'))!.sourceModifiedAt,
+          isNull,
         );
       } finally {
         await db?.close();

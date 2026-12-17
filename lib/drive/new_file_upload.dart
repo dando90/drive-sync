@@ -51,6 +51,143 @@ class NewFileUpload {
   final DriveChecksumResolver checksum;
   final UploadIntentStore intents;
 
+  /// Reconcile an already uploaded old version when the local source changed.
+  /// No file is written: the prior common baseline is recorded only after the
+  /// reserved Drive object and the still-present local file are verified.
+  Future<NewUploadResult> recoverUploadedVersion({
+    required String pairId,
+    required String expectedAccountId,
+    required String? Function() currentAccountId,
+    required String parentId,
+    required String relativePath,
+    required bool Function() networkPermitted,
+    required Future<bool> Function() verifyParent,
+    required Future<FileVersion?> Function() verifyLocal,
+  }) async {
+    bool allowed() =>
+        networkPermitted() &&
+        expectedAccountId.isNotEmpty &&
+        currentAccountId() == expectedAccountId;
+    if (!allowed()) throw StateError('Rete o account non consentiti');
+    final lease = await guard.tryAcquire(pairId);
+    if (lease == null) throw StateError('Sincronizzazione già attiva');
+    try {
+      final pending = await intents.pendingUploadVersion(pairId, relativePath);
+      if (pending == null ||
+          pending.sourceModifiedAt == null ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(pending.sourceHash)) {
+        throw StateError('Versione originale non disponibile per il recupero');
+      }
+      if ((await history.load(pairId)).containsKey(relativePath)) {
+        throw StateError('Il file è già presente nello storico');
+      }
+      final current = await verifyLocal();
+      if (current == null || !allowed()) {
+        throw StateError('File locale non disponibile per il recupero');
+      }
+      final parent = await lookup.canonicalFolderId(parentId);
+      if (!allowed() || !await verifyParent() || !allowed()) {
+        throw StateError('Cartella Drive o account non disponibili');
+      }
+      final identity = newUploadIdentity(
+        pairId,
+        expectedAccountId,
+        parent,
+        relativePath,
+        pending.sourceHash,
+      );
+      if (sha256.convert(utf8.encode(identity)).toString() !=
+          pending.identityHash) {
+        throw StateError('Identità del caricamento non corrispondente');
+      }
+      final id = await ids.findReserved(identity);
+      if (id == null) throw StateError('ID del caricamento non disponibile');
+      final name = relativePath.split('/').last;
+      final matches = await lookup.findByName(parent, name);
+      if (matches.length != 1 || matches.single.id != id) {
+        throw StateError('File Drive non disponibile o nome ambiguo');
+      }
+      final remote = await lookup.verifyIdentity(
+        fileId: id,
+        parentId: parent,
+        name: name,
+      );
+      final digest = await checksum.resolve(remote, networkPermitted: allowed);
+      if (digest != pending.sourceHash) {
+        throw StateError('Contenuto Drive cambiato');
+      }
+      final remoteAgain = await lookup.verifyIdentity(
+        fileId: id,
+        parentId: parent,
+        name: name,
+      );
+      if (remoteAgain.size != remote.size ||
+          !remoteAgain.modifiedAt.isAtSameMomentAs(remote.modifiedAt) ||
+          (remoteAgain.sha256 != null &&
+              remoteAgain.sha256!.toLowerCase() != digest)) {
+        throw StateError('File Drive cambiato durante il recupero');
+      }
+      final finalMatches = await lookup.findByName(parent, name);
+      if (finalMatches.length != 1 || finalMatches.single.id != id) {
+        throw StateError('Nome Drive diventato ambiguo');
+      }
+      final again = await verifyLocal();
+      if (again == null ||
+          again.fingerprint != current.fingerprint ||
+          !again.modifiedAt.isAtSameMomentAs(current.modifiedAt) ||
+          !allowed() ||
+          !await verifyParent() ||
+          !allowed()) {
+        throw StateError('File locale o cartella cambiati durante il recupero');
+      }
+      final saved = await history.load(pairId);
+      if (!allowed() || saved.containsKey(relativePath)) {
+        throw StateError('Storico o account cambiati durante il recupero');
+      }
+      saved[relativePath] = PreviousVersions(
+        local: FileVersion(
+          fingerprint: pending.sourceHash,
+          modifiedAt: pending.sourceModifiedAt!,
+        ),
+        cloud: FileVersion(
+          fingerprint: digest,
+          modifiedAt: remoteAgain.modifiedAt,
+        ),
+      );
+      await history.save(pairId, saved);
+      var cleanupPending = false;
+      try {
+        await uploader.sessions.remove(identity);
+      } catch (_) {
+        cleanupPending = true;
+      }
+      try {
+        await ids.release(identity);
+      } catch (_) {
+        cleanupPending = true;
+      }
+      if (!cleanupPending) {
+        try {
+          await intents.finishUpload(
+            pairId: pairId,
+            path: relativePath,
+            identityHash: pending.identityHash,
+            sourceHash: pending.sourceHash,
+          );
+        } catch (_) {
+          cleanupPending = true;
+        }
+      }
+      return NewUploadResult(
+        fileId: id,
+        recovered: true,
+        cleanupPending: cleanupPending,
+      );
+    } finally {
+      await lease.release();
+    }
+  }
+
   /// Complete only the local cleanup of an upload already recorded as
   /// successful. Never creates, overwrites or removes a Drive file.
   Future<void> recoverCompletedCleanup({
@@ -200,6 +337,7 @@ class NewFileUpload {
         path: relativePath,
         identityHash: identityHash,
         sourceHash: expectedLocal.fingerprint,
+        sourceModifiedAt: initialLocal.modifiedAt,
       );
       if (!allowed()) throw StateError('Rete o account non consentiti');
       var recovered = before.isNotEmpty;

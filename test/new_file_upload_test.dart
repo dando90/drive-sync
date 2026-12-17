@@ -41,6 +41,7 @@ class MemoryVault implements SecretVault {
 
 class MemoryUploadIntents implements UploadIntentStore {
   final entries = <String, (String, String)>{};
+  final dates = <String, DateTime?>{};
   bool failFinish = false;
   @override
   Future<void> prepareUpload({
@@ -48,12 +49,14 @@ class MemoryUploadIntents implements UploadIntentStore {
     required String path,
     required String identityHash,
     required String sourceHash,
+    DateTime? sourceModifiedAt,
   }) async {
     final key = '$pairId/$path';
     final existing = entries[key];
     if (existing != null && existing != (identityHash, sourceHash)) {
       throw StateError('Un caricamento precedente richiede recupero');
     }
+    if (existing == null) dates[key] = sourceModifiedAt?.toUtc();
     entries[key] = (identityHash, sourceHash);
   }
 
@@ -67,6 +70,23 @@ class MemoryUploadIntents implements UploadIntentStore {
           .map((key) => key.substring(pairId.length + 1))
           .toList()
         ..sort();
+
+  @override
+  Future<PendingUploadVersion?> pendingUploadVersion(
+    String pairId,
+    String path,
+  ) async {
+    final key = '$pairId/$path';
+    final value = entries[key];
+    return value == null
+        ? null
+        : PendingUploadVersion(
+            identityHash: value.$1,
+            sourceHash: value.$2,
+            sourceModifiedAt: dates[key],
+          );
+  }
+
   @override
   Future<void> finishUpload({
     required String pairId,
@@ -80,6 +100,7 @@ class MemoryUploadIntents implements UploadIntentStore {
       throw StateError('Registrazione upload cambiata');
     }
     entries.remove(key);
+    dates.remove(key);
   }
 }
 
@@ -306,6 +327,139 @@ void main() {
       expect(remote.createRequests, creates);
       expect(history.values, isEmpty);
       expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+    },
+  );
+
+  test(
+    'recovers the uploaded old baseline when the local source changed',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      final changed = FileVersion(
+        fingerprint: sha256.convert(utf8.encode('xyz')).toString(),
+        modifiedAt: DateTime.utc(2026),
+      );
+      final result = await upload.recoverUploadedVersion(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        networkPermitted: () => true,
+        verifyParent: () async => true,
+        verifyLocal: () async => changed,
+      );
+      expect(result.recovered, isTrue);
+      expect(remote.createRequests, 1);
+      final previous = history.values['file.txt']!;
+      expect(previous.local!.fingerprint, digest);
+      expect(previous.local!.modifiedAt, version.modifiedAt);
+      expect(previous.cloud!.fingerprint, digest);
+      expect(
+        const SyncPlanner().decide(
+          direction: SyncDirection.bidirectional,
+          local: changed,
+          cloud: previous.cloud,
+          previous: previous,
+        ),
+        SyncAction.upload,
+      );
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isFalse);
+    },
+  );
+
+  test(
+    'refuses old-version recovery if local is absent or Drive content changed',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      Future<NewUploadResult> recover(
+        Future<FileVersion?> Function() inspect,
+      ) => upload.recoverUploadedVersion(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        networkPermitted: () => true,
+        verifyParent: () async => true,
+        verifyLocal: inspect,
+      );
+      await expectLater(recover(() async => null), throwsStateError);
+      remote.checksum = 'a' * 64;
+      await expectLater(recover(() async => version), throwsStateError);
+      expect(history.values, isEmpty);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      expect(remote.createRequests, 1);
+    },
+  );
+
+  test(
+    'old-version recovery refuses changing local content and legacy timestamps',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      var inspections = 0;
+      Future<NewUploadResult> recover(
+        Future<FileVersion?> Function() inspect,
+      ) => upload.recoverUploadedVersion(
+        pairId: 'pair',
+        expectedAccountId: 'account',
+        currentAccountId: () => 'account',
+        parentId: 'parent',
+        relativePath: 'file.txt',
+        networkPermitted: () => true,
+        verifyParent: () async => true,
+        verifyLocal: inspect,
+      );
+      await expectLater(
+        recover(() async {
+          inspections++;
+          return inspections == 1
+              ? version
+              : FileVersion(
+                  fingerprint: 'a' * 64,
+                  modifiedAt: DateTime.utc(2026),
+                );
+        }),
+        throwsStateError,
+      );
+      expect(history.values, isEmpty);
+      intents.dates['pair/file.txt'] = null;
+      await expectLater(recover(() async => version), throwsStateError);
+      expect(history.values, isEmpty);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      expect(remote.createRequests, 1);
+    },
+  );
+
+  test(
+    'old-version recovery stops if the account changes before saving',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      var account = 'account';
+      var checks = 0;
+      await expectLater(
+        upload.recoverUploadedVersion(
+          pairId: 'pair',
+          expectedAccountId: 'account',
+          currentAccountId: () => account,
+          parentId: 'parent',
+          relativePath: 'file.txt',
+          networkPermitted: () => true,
+          verifyParent: () async => true,
+          verifyLocal: () async {
+            if (++checks == 2) account = 'another';
+            return version;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(history.values, isEmpty);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      expect(remote.createRequests, 1);
+      expect(guard.held, isFalse);
     },
   );
 

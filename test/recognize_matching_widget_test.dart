@@ -56,11 +56,13 @@ class PreviewHistory extends Fake
     required String path,
     required String identityHash,
     required String sourceHash,
+    DateTime? sourceModifiedAt,
   }) => intents.prepareUpload(
     pairId: pairId,
     path: path,
     identityHash: identityHash,
     sourceHash: sourceHash,
+    sourceModifiedAt: sourceModifiedAt,
   );
   @override
   Future<bool> hasPendingUpload(String pairId, String path) =>
@@ -68,6 +70,11 @@ class PreviewHistory extends Fake
   @override
   Future<List<String>> pendingUploadPaths(String pairId) =>
       intents.pendingUploadPaths(pairId);
+  @override
+  Future<PendingUploadVersion?> pendingUploadVersion(
+    String pairId,
+    String path,
+  ) => intents.pendingUploadVersion(pairId, path);
   @override
   Future<void> finishUpload({
     required String pairId,
@@ -266,10 +273,10 @@ void main() {
     expect(button.onPressed, isNull);
     expect(history.entries, isEmpty);
     expect(guard.busy, isFalse);
-    await tester.ensureVisible(find.text('Verifica pulizia'));
-    await tester.tap(find.text('Verifica pulizia'));
+    await tester.ensureVisible(find.text('Verifica caricamento'));
+    await tester.tap(find.text('Verifica caricamento'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Pulizia non disponibile'), findsOneWidget);
+    expect(find.textContaining('Verifica non completata'), findsOneWidget);
     expect(await history.hasPendingUpload('pair', 'assente.txt'), isTrue);
     final oldVersion = FileVersion(
       fingerprint: 'c' * 64,
@@ -290,9 +297,14 @@ void main() {
       sha256.convert(utf8.encode(identity)).toString(),
       oldVersion.fingerprint,
     );
-    await tester.tap(find.text('Verifica pulizia'));
+    await tester.tap(find.text('Verifica caricamento'));
     await tester.pumpAndSettle();
-    expect(find.text('Pulizia completata per assente.txt.'), findsOneWidget);
+    expect(
+      find.text(
+        'Caricamento verificato per assente.txt. Ricalcola l’anteprima.',
+      ),
+      findsOneWidget,
+    );
     expect(await history.hasPendingUpload('pair', 'assente.txt'), isFalse);
     await tester.pumpWidget(const SizedBox());
   });

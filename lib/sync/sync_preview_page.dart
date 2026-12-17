@@ -868,35 +868,62 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           headers: _signIn.headers,
         ),
       );
-      await operation.recoverCompletedCleanup(
-        pairId: widget.pair.id,
-        expectedAccountId: account,
-        currentAccountId: () => _signIn.accountId,
-        parentId: parent,
-        relativePath: path,
-        networkPermitted: permitted,
-        verifyParent: () async =>
-            await paths.resolveVerified(
-              rootId: widget.pair.driveFolderId,
-              relativePath: parentPath,
-              networkPermitted: permitted,
-            ) ==
-            parent,
-      );
+      Future<bool> verifyParent() async =>
+          await paths.resolveVerified(
+            rootId: widget.pair.driveFolderId,
+            relativePath: parentPath,
+            networkPermitted: permitted,
+          ) ==
+          parent;
+      final hasBaseline = (await history.load(
+        widget.pair.id,
+      )).containsKey(path);
+      var cleanupPending = false;
+      if (hasBaseline) {
+        await operation.recoverCompletedCleanup(
+          pairId: widget.pair.id,
+          expectedAccountId: account,
+          currentAccountId: () => _signIn.accountId,
+          parentId: parent,
+          relativePath: path,
+          networkPermitted: permitted,
+          verifyParent: verifyParent,
+        );
+      } else {
+        final recovered = await operation.recoverUploadedVersion(
+          pairId: widget.pair.id,
+          expectedAccountId: account,
+          currentAccountId: () => _signIn.accountId,
+          parentId: parent,
+          relativePath: path,
+          networkPermitted: permitted,
+          verifyParent: verifyParent,
+          verifyLocal: () => path.contains('/')
+              ? _services.local.inspectRelativeFile(
+                  widget.pair.localTreeUri,
+                  path,
+                )
+              : _services.local.inspectRootFile(widget.pair.localTreeUri, path),
+        );
+        cleanupPending = recovered.cleanupPending;
+      }
       final pending = await (history as UploadIntentStore).pendingUploadPaths(
         widget.pair.id,
       );
       if (mounted) {
         setState(() {
           _pendingUploads = pending;
-          _baselineMessage = 'Pulizia completata per $path.';
+          _result = null;
+          _baselineMessage = cleanupPending
+              ? 'Caricamento verificato per $path; la pulizia è ancora da completare.'
+              : 'Caricamento verificato per $path. Ricalcola l’anteprima.';
         });
       }
     } catch (_) {
       if (mounted) {
         setState(
           () => _error =
-              'Pulizia non disponibile: il caricamento potrebbe richiedere ancora la ripresa o una verifica. Conserva file e coppia.',
+              'Verifica non completata: il caricamento potrebbe richiedere ancora la ripresa o una verifica manuale. Conserva file e coppia.',
         );
       }
     } finally {
@@ -1942,7 +1969,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           if (_baselineMessage != null) Text(_baselineMessage!),
           if (_pendingUploads.isNotEmpty) ...[
             const Text(
-              'Caricamenti da verificare: se il file originale è ancora presente e invariato, ricalcola l’anteprima e prova a riprendere. Se manca o è cambiato, il recupero non è ancora disponibile: conserva i file e la coppia.',
+              'Caricamenti da verificare: se il file è invariato puoi provare a riprenderlo dall’anteprima. Se è cambiato, verifica se la versione precedente è già presente su Drive. Conserva i file e la coppia fino alla verifica.',
             ),
             for (final path in _pendingUploads)
               ListTile(
@@ -1953,7 +1980,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                   onPressed: !_busy && _allowed && _foreground
                       ? () => _recoverUploadCleanup(path)
                       : null,
-                  child: const Text('Verifica pulizia'),
+                  child: const Text('Verifica caricamento'),
                 ),
               ),
           ],
