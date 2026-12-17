@@ -5,10 +5,12 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/run_guard.dart';
 import '../sync/recover_published_download.dart';
+import '../sync/upload_intent_store.dart';
 import '../ports/download_recovery.dart';
 import 'sqlite_download_journal.dart';
 import 'sqlite_download_recovery.dart';
 import 'sqlite_local_directory_journal.dart';
+import 'sqlite_upload_intents.dart';
 
 /// SQLite adapter for verified per-pair baselines. A failed transaction never
 /// replaces the previous snapshot. Only Android is composed for now; the same
@@ -17,9 +19,40 @@ class SqliteSyncHistory
     implements
         HistoryStore,
         DownloadRecoveryStore,
-        LocalDirectoryRecoveryStore {
+        LocalDirectoryRecoveryStore,
+        UploadIntentStore {
   SqliteSyncHistory(this.database);
   final Database database;
+
+  @override
+  Future<void> prepareUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) => SqliteUploadIntents(database).prepareUpload(
+    pairId: pairId,
+    path: path,
+    identityHash: identityHash,
+    sourceHash: sourceHash,
+  );
+
+  @override
+  Future<bool> hasPendingUpload(String pairId, String path) =>
+      SqliteUploadIntents(database).hasPendingUpload(pairId, path);
+
+  @override
+  Future<void> finishUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) => SqliteUploadIntents(database).finishUpload(
+    pairId: pairId,
+    path: path,
+    identityHash: identityHash,
+    sourceHash: sourceHash,
+  );
 
   @override
   Future<List<PendingLocalDirectory>> pendingLocalDirectories(
@@ -146,7 +179,7 @@ class SqliteSyncHistory
     final directory = await getDatabasesPath();
     final database = await openDatabase(
       path.join(directory, 'drivesync_history.sqlite'),
-      version: 8,
+      version: 9,
       singleInstance: false,
       onCreate: (db, _) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
@@ -164,12 +197,13 @@ class SqliteSyncHistory
     await addDownloadCreationIdentity(database);
     await createLocalDirectoryCreationSchema(database);
     await createLocalDirectoryAttemptSchema(database);
+    await createUploadIntentSchema(database);
   }
 
   static Future<void> upgradeSchema(
     DatabaseExecutor database,
     int oldVersion, [
-    int newVersion = 8,
+    int newVersion = 9,
   ]) async {
     if (oldVersion < 2 && newVersion >= 2) await createRunLeaseSchema(database);
     if (oldVersion < 3 && newVersion >= 3) {
@@ -201,7 +235,21 @@ class SqliteSyncHistory
         SELECT operation_id FROM local_directory_creations
       ''');
     }
+    if (oldVersion < 9 && newVersion >= 9) {
+      await createUploadIntentSchema(database);
+    }
   }
+
+  static Future<void> createUploadIntentSchema(DatabaseExecutor database) =>
+      database.execute('''
+    CREATE TABLE upload_intents (
+      pair_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      identity_hash TEXT NOT NULL,
+      source_hash TEXT NOT NULL,
+      PRIMARY KEY (pair_id, path)
+    )
+  ''');
 
   static Future<void> createLocalDirectoryAttemptSchema(
     DatabaseExecutor database,

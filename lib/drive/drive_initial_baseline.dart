@@ -7,6 +7,7 @@ import '../ports/secret_vault.dart';
 import '../sync/initial_baseline.dart';
 import '../sync/run_guard.dart';
 import '../sync/storage.dart';
+import '../sync/upload_intent_store.dart';
 import 'drive_checksum_resolver.dart';
 import 'drive_inventory.dart';
 import 'drive_lookup.dart';
@@ -30,6 +31,7 @@ class DriveInitialBaseline {
     required this.history,
     required this.guard,
     required this.vault,
+    required this.intents,
   });
   final http.Client client;
   final DriveAuth auth;
@@ -37,6 +39,7 @@ class DriveInitialBaseline {
   final SyncHistory history;
   final SyncRunGuard guard;
   final SecretVault vault;
+  final UploadIntentStore intents;
 
   Future<List<String>> recordMatches({
     required String pairId,
@@ -88,6 +91,9 @@ class DriveInitialBaseline {
         final parents = <String, String>{};
         for (final entry in matches.entries) {
           if (!allowed()) throw StateError('Rete o account non consentiti');
+          if (await intents.hasPendingUpload(pairId, entry.key)) {
+            throw PendingUploadRecovery();
+          }
           final separator = entry.key.lastIndexOf('/');
           final relativeParent = separator < 0
               ? ''

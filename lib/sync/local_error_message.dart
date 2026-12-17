@@ -36,6 +36,9 @@ String uploadErrorMessage(Object error) {
   }
   if (error is StateError) {
     final message = error.message;
+    if (message == 'Un caricamento precedente richiede recupero') {
+      return 'Una versione precedente del file ha un caricamento da verificare. Controlla Drive e conserva entrambe le versioni prima di riprovare.';
+    }
     if (message == 'Rete o account non consentiti' ||
         message == 'Account Google non corrispondente alla coppia') {
       return 'La rete non è consentita oppure l’account Google è cambiato. Controlla la rete e accedi con l’account associato alla coppia, poi ricalcola l’anteprima.';

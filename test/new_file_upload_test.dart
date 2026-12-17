@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 
 import 'package:drivesync/drive/drive_checksum_resolver.dart';
 import 'package:drivesync/drive/drive_id_reservations.dart';
@@ -11,6 +12,7 @@ import 'package:drivesync/drive/secure_upload_sessions.dart';
 import 'package:drivesync/sync/run_guard.dart';
 import 'package:drivesync/sync/storage.dart';
 import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/upload_intent_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,6 +36,43 @@ class MemoryVault implements SecretVault {
   @override
   Future<void> delete(String key) async {
     values.remove(key);
+  }
+}
+
+class MemoryUploadIntents implements UploadIntentStore {
+  final entries = <String, (String, String)>{};
+  bool failFinish = false;
+  @override
+  Future<void> prepareUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) async {
+    final key = '$pairId/$path';
+    final existing = entries[key];
+    if (existing != null && existing != (identityHash, sourceHash)) {
+      throw StateError('Un caricamento precedente richiede recupero');
+    }
+    entries[key] = (identityHash, sourceHash);
+  }
+
+  @override
+  Future<bool> hasPendingUpload(String pairId, String path) async =>
+      entries.containsKey('$pairId/$path');
+  @override
+  Future<void> finishUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) async {
+    if (failFinish) throw StateError('errore registro');
+    final key = '$pairId/$path';
+    if (entries[key] != (identityHash, sourceHash)) {
+      throw StateError('Registrazione upload cambiata');
+    }
+    entries.remove(key);
   }
 }
 
@@ -185,15 +224,18 @@ void main() {
   late MemoryGuard guard;
   late Remote remote;
   late NewFileUpload upload;
+  late MemoryUploadIntents intents;
   setUp(() {
     vault = MemoryVault();
     history = MemoryHistory();
     guard = MemoryGuard();
     remote = Remote();
+    intents = MemoryUploadIntents();
     Future<Map<String, String>> headers() async => {};
     upload = NewFileUpload(
       guard: guard,
       history: history,
+      intents: intents,
       lookup: DriveLookup(
         client: remote.client,
         headers: headers,
@@ -227,6 +269,49 @@ void main() {
     verifyLocal: verify ?? () async => version,
     verifyParent: verifyParent,
     networkPermitted: () => true,
+  );
+
+  test(
+    'a changed source cannot replace an interrupted upload intent',
+    () async {
+      remote.dropUploadResponse = true;
+      await expectLater(run(), throwsA(anything));
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+      final creates = remote.createRequests;
+      final newVersion = FileVersion(
+        fingerprint: sha256.convert(utf8.encode('xyz')).toString(),
+        modifiedAt: DateTime.utc(2026),
+      );
+      await expectLater(
+        upload.run(
+          pairId: 'pair',
+          expectedAccountId: 'account',
+          currentAccountId: () => 'account',
+          parentId: 'parent',
+          relativePath: 'file.txt',
+          expectedLocal: newVersion,
+          source: Source('xyz'),
+          verifyLocal: () async => newVersion,
+          networkPermitted: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(remote.createRequests, creates);
+      expect(history.values, isEmpty);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+    },
+  );
+
+  test(
+    'cleanup failure preserves a successful baseline and pending intent',
+    () async {
+      intents.failFinish = true;
+      final result = await run();
+      expect(result.cleanupPending, isTrue);
+      expect(history.values['file.txt']!.local!.fingerprint, digest);
+      expect(remote.createRequests, 1);
+      expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+    },
   );
 
   test(
@@ -497,6 +582,7 @@ void main() {
     await expectLater(run(), throwsStateError);
     expect(remote.createRequests, 0);
     expect(history.values, isEmpty);
+    expect(await intents.hasPendingUpload('pair', 'file.txt'), isFalse);
     expect(guard.held, isFalse);
   });
   test('does not advance history if source changes during upload', () async {

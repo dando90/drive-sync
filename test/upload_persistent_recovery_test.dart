@@ -7,6 +7,7 @@ import 'package:drivesync/drive/new_file_upload.dart';
 import 'package:drivesync/drive/resumable_upload.dart';
 import 'package:drivesync/drive/secure_upload_sessions.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
+import 'package:drivesync/platform/sqlite_upload_intents.dart';
 import 'package:drivesync/sync/storage.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,7 @@ void main() {
         NewFileUpload operation(SyncHistory history) => NewFileUpload(
           guard: MemoryGuard(),
           history: history,
+          intents: SqliteUploadIntents(db!),
           lookup: DriveLookup(
             client: remote.client,
             headers: headers,

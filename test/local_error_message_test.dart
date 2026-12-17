@@ -3,6 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('explains a pending upload of an older version', () {
+    expect(
+      uploadErrorMessage(
+        StateError('Un caricamento precedente richiede recupero'),
+      ),
+      contains('versione precedente'),
+    );
+  });
   test('explains unavailable Drive folder and preserves uncertain results', () {
     final errors = [
       StateError('Cartella Drive non disponibile (HTTP 404)'),

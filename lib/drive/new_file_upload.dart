@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import '../sync/run_guard.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
+import '../sync/upload_intent_store.dart';
 import 'drive_checksum_resolver.dart';
 import 'drive_id_reservations.dart';
 import 'drive_lookup.dart';
@@ -39,6 +41,7 @@ class NewFileUpload {
     required this.ids,
     required this.uploader,
     required this.checksum,
+    required this.intents,
   });
   final SyncRunGuard guard;
   final SyncHistory history;
@@ -46,6 +49,7 @@ class NewFileUpload {
   final DriveIdReservations ids;
   final ResumableDriveUpload uploader;
   final DriveChecksumResolver checksum;
+  final UploadIntentStore intents;
 
   Future<NewUploadResult> run({
     required String pairId,
@@ -112,11 +116,28 @@ class NewFileUpload {
         relativePath,
         expectedLocal.fingerprint,
       );
+      final identityHash = sha256.convert(utf8.encode(identity)).toString();
+      if (await intents.hasPendingUpload(pairId, relativePath)) {
+        await intents.prepareUpload(
+          pairId: pairId,
+          path: relativePath,
+          identityHash: identityHash,
+          sourceHash: expectedLocal.fingerprint,
+        );
+      }
+      if (!allowed()) throw StateError('Rete o account non consentiti');
       final fileId = await ids.reserve(identity, networkPermitted: allowed);
       final before = await lookup.findByName(canonicalParent, name);
       if (before.any((entry) => entry.id != fileId) || before.length > 1) {
         throw StateError('Esiste già un elemento Drive con questo nome');
       }
+      await intents.prepareUpload(
+        pairId: pairId,
+        path: relativePath,
+        identityHash: identityHash,
+        sourceHash: expectedLocal.fingerprint,
+      );
+      if (!allowed()) throw StateError('Rete o account non consentiti');
       var recovered = before.isNotEmpty;
       if (!recovered) {
         Future<void> transfer() async {
@@ -208,6 +229,18 @@ class NewFileUpload {
       } catch (_) {
         // The baseline is already durable; leaving the reservation is safe.
         cleanupPending = true;
+      }
+      if (!cleanupPending) {
+        try {
+          await intents.finishUpload(
+            pairId: pairId,
+            path: relativePath,
+            identityHash: identityHash,
+            sourceHash: expectedLocal.fingerprint,
+          );
+        } catch (_) {
+          cleanupPending = true;
+        }
       }
       return NewUploadResult(
         fileId: fileId,

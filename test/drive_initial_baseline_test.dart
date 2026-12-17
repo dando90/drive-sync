@@ -13,6 +13,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'initial_baseline_test.dart' show Guard, History;
 import 'snapshot_sources_test.dart' show TestFolders;
+import 'new_file_upload_test.dart' show MemoryUploadIntents;
 
 class TestAuth extends Fake implements DriveAuth {
   @override
@@ -81,6 +82,7 @@ void main() {
           history: history,
           guard: guard,
           vault: vault,
+          intents: MemoryUploadIntents(),
         ).recordMatches(
           pairId: 'pair',
           localTree: 'selected-tree',
@@ -91,6 +93,65 @@ void main() {
         throwsStateError,
       );
       expect(listings, 2);
+      expect(history.entries, isEmpty);
+      expect(history.saves, 0);
+      expect(guard.busy, isFalse);
+      client.close();
+    },
+  );
+  test(
+    'a pending upload from another source version blocks matching history',
+    () async {
+      final guard = Guard();
+      final history = History();
+      final intents = MemoryUploadIntents();
+      await intents.prepareUpload(
+        pairId: 'pair',
+        path: 'a',
+        identityHash: 'b' * 64,
+        sourceHash: 'c' * 64,
+      );
+      final client = MockClient((request) async {
+        if (request.url.path == '/drive/v3/files/root') {
+          return http.Response(
+            '{"id":"root","mimeType":"application/vnd.google-apps.folder","trashed":false}',
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'files': [
+              {
+                'id': 'file-id',
+                'name': 'a',
+                'mimeType': 'text/plain',
+                'size': '3',
+                'modifiedTime': '2025-01-01T00:00:00Z',
+                'sha256Checksum': 'a' * 64,
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      await expectLater(
+        DriveInitialBaseline(
+          client: client,
+          auth: TestAuth(),
+          local: TestFolders(),
+          history: history,
+          guard: guard,
+          vault: TestVault(),
+          intents: intents,
+        ).recordMatches(
+          pairId: 'pair',
+          localTree: 'selected-tree',
+          driveRoot: 'root',
+          expectedAccountId: 'account',
+          permitted: () => true,
+        ),
+        throwsA(isA<PendingUploadRecovery>()),
+      );
       expect(history.entries, isEmpty);
       expect(history.saves, 0);
       expect(guard.busy, isFalse);
@@ -142,6 +203,7 @@ void main() {
               history: SqliteSyncHistory(database),
               guard: Guard(),
               vault: TestVault(),
+              intents: MemoryUploadIntents(),
             ).recordMatches(
               pairId: 'pair',
               localTree: 'selected-tree',
@@ -205,6 +267,7 @@ void main() {
         history: history,
         guard: guard,
         vault: TestVault(),
+        intents: MemoryUploadIntents(),
       );
       expect(
         await operation.recordMatches(
@@ -239,6 +302,7 @@ void main() {
         history: history,
         guard: guard,
         vault: TestVault(),
+        intents: MemoryUploadIntents(),
       );
       await expectLater(
         operation.recordMatches(

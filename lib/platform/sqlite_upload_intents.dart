@@ -1,0 +1,93 @@
+import 'package:sqflite/sqflite.dart';
+
+import '../sync/upload_intent_store.dart';
+
+/// Callers must hold the shared run lease across checks and mutations.
+class SqliteUploadIntents implements UploadIntentStore {
+  SqliteUploadIntents(this.database);
+  final Database database;
+
+  void _validate(
+    String pairId,
+    String path,
+    String identityHash,
+    String sourceHash,
+  ) {
+    if (pairId.isEmpty ||
+        path.isEmpty ||
+        path.contains(r'\') ||
+        path
+            .split('/')
+            .any((part) => part.isEmpty || part == '.' || part == '..') ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(identityHash) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceHash)) {
+      throw const FormatException('Registrazione upload non valida');
+    }
+  }
+
+  @override
+  Future<void> prepareUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) async {
+    _validate(pairId, path, identityHash, sourceHash);
+    await database.transaction((txn) async {
+      final rows = await txn.query(
+        'upload_intents',
+        where: 'pair_id = ? AND path = ?',
+        whereArgs: [pairId, path],
+      );
+      if (rows.isNotEmpty) {
+        if (rows.single['identity_hash'] != identityHash ||
+            rows.single['source_hash'] != sourceHash) {
+          throw StateError('Un caricamento precedente richiede recupero');
+        }
+        return;
+      }
+      await txn.insert('upload_intents', {
+        'pair_id': pairId,
+        'path': path,
+        'identity_hash': identityHash,
+        'source_hash': sourceHash,
+      });
+    });
+  }
+
+  @override
+  Future<bool> hasPendingUpload(String pairId, String path) async {
+    if (pairId.isEmpty ||
+        path.isEmpty ||
+        path.contains(r'\') ||
+        path
+            .split('/')
+            .any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw const FormatException('Percorso upload non valido');
+    }
+    return (await database.query(
+      'upload_intents',
+      columns: ['pair_id'],
+      where: 'pair_id = ? AND path = ?',
+      whereArgs: [pairId, path],
+      limit: 1,
+    )).isNotEmpty;
+  }
+
+  @override
+  Future<void> finishUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) async {
+    _validate(pairId, path, identityHash, sourceHash);
+    final deleted = await database.delete(
+      'upload_intents',
+      where:
+          'pair_id = ? AND path = ? AND identity_hash = ? AND source_hash = ?',
+      whereArgs: [pairId, path, identityHash, sourceHash],
+    );
+    if (deleted != 1) throw StateError('Registrazione upload cambiata');
+  }
+}

@@ -15,7 +15,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'new_file_upload_test.dart'
-    show MemoryVault, MemoryGuard, MemoryHistory, Source, digest, version;
+    show
+        MemoryVault,
+        MemoryGuard,
+        MemoryHistory,
+        MemoryUploadIntents,
+        Source,
+        digest,
+        version;
 
 class FakeDrive {
   final entries = <String, Map<String, dynamic>>{};
@@ -203,6 +210,7 @@ void main() {
       final upload = NewFileUpload(
         guard: guard,
         history: history,
+        intents: MemoryUploadIntents(),
         lookup: lookup,
         ids: ids,
         uploader: ResumableDriveUpload(

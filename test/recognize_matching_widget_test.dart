@@ -16,6 +16,7 @@ import 'package:drivesync/sync/run_guard.dart';
 import 'package:drivesync/sync/storage.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:drivesync/sync/sync_preview_page.dart';
+import 'package:drivesync/sync/upload_intent_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +24,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'download_probe_widget_test.dart' as probe;
+import 'new_file_upload_test.dart' show MemoryUploadIntents;
 
 class PreviewAuth extends Fake implements DriveAuth {
   @override
@@ -44,8 +46,37 @@ class PreviewHistory extends Fake
     implements
         HistoryStore,
         DownloadRecoveryStore,
-        LocalDirectoryRecoveryStore {
+        LocalDirectoryRecoveryStore,
+        UploadIntentStore {
   final entries = <String, PreviousVersions>{};
+  final intents = MemoryUploadIntents();
+  @override
+  Future<void> prepareUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) => intents.prepareUpload(
+    pairId: pairId,
+    path: path,
+    identityHash: identityHash,
+    sourceHash: sourceHash,
+  );
+  @override
+  Future<bool> hasPendingUpload(String pairId, String path) =>
+      intents.hasPendingUpload(pairId, path);
+  @override
+  Future<void> finishUpload({
+    required String pairId,
+    required String path,
+    required String identityHash,
+    required String sourceHash,
+  }) => intents.finishUpload(
+    pairId: pairId,
+    path: path,
+    identityHash: identityHash,
+    sourceHash: sourceHash,
+  );
   @override
   Future<List<PendingDownload>> pendingDownloads(String pairId) async => [];
   @override

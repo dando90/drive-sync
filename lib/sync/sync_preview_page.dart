@@ -26,6 +26,7 @@ import '../ports/download_recovery.dart';
 import 'network_gate.dart';
 import 'policy_http_client.dart';
 import 'upload_batch.dart';
+import 'upload_intent_store.dart';
 import 'local_error_message.dart';
 import 'recover_published_download.dart';
 import 'pending_download_guard.dart';
@@ -829,6 +830,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       );
       _uploadClient = client;
       history = await _services.openHistory();
+      if (history is! UploadIntentStore) {
+        throw StateError('Registro dei caricamenti non disponibile');
+      }
       bool permitted() =>
           mounted &&
           !_stopRequested &&
@@ -880,6 +884,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final operation = NewFileUpload(
         guard: _mutationGuard,
         history: history,
+        intents: history as UploadIntentStore,
         lookup: lookup,
         ids: ids,
         uploader: ResumableDriveUpload(
@@ -1559,6 +1564,9 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!allowed()) throw StateError('Rete o account non consentiti');
       history = await _services.openHistory();
       if (!allowed()) throw StateError('Rete o account non consentiti');
+      if (history is! UploadIntentStore) {
+        throw StateError('Registro dei caricamenti non disponibile');
+      }
       client = PolicyHttpClient(
         widget.driveClientFactory?.call() ?? http.Client(),
         _gate,
@@ -1574,6 +1582,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             history: history,
             guard: _mutationGuard,
             vault: _services.vault,
+            intents: history as UploadIntentStore,
           ).recordMatches(
             pairId: widget.pair.id,
             localTree: widget.pair.localTreeUri,
