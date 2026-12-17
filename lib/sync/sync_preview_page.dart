@@ -804,6 +804,108 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     return state == ManualRunState.completed && !stopped && !cleanupPending;
   }
 
+  Future<void> _recoverUploadCleanup(String path) async {
+    final account = widget.pair.driveAccountId;
+    if (_busy ||
+        !_allowed ||
+        !_foreground ||
+        account == null ||
+        _signIn.accountId != account) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _baselineMessage = null;
+    });
+    HistoryStore? history;
+    PolicyHttpClient? client;
+    try {
+      history = await _services.openHistory();
+      if (history is! UploadIntentStore) {
+        throw StateError('Registro dei caricamenti non disponibile');
+      }
+      bool permitted() =>
+          mounted && _foreground && _allowed && _signIn.accountId == account;
+      client = PolicyHttpClient(
+        widget.driveClientFactory?.call() ?? http.Client(),
+        _gate,
+        widget.defaultNetwork,
+        widget.pair.networkPolicy,
+      );
+      final lookup = DriveLookup(
+        client: client,
+        headers: _signIn.headers,
+        networkPermitted: permitted,
+      );
+      final paths = DriveFolderPath(lookup);
+      final parts = path.split('/');
+      final parentPath = parts.take(parts.length - 1).join('/');
+      final parent = await paths.resolveVerified(
+        rootId: widget.pair.driveFolderId,
+        relativePath: parentPath,
+        networkPermitted: permitted,
+      );
+      if (parent == null) throw StateError('Cartella Drive non disponibile');
+      final ids = DriveIdReservations(
+        client: client,
+        headers: _signIn.headers,
+        vault: _services.vault,
+      );
+      final operation = NewFileUpload(
+        guard: _mutationGuard,
+        history: history,
+        intents: history as UploadIntentStore,
+        lookup: lookup,
+        ids: ids,
+        uploader: ResumableDriveUpload(
+          client: client,
+          headers: _signIn.headers,
+          sessions: SecureUploadSessions(vault: _services.vault),
+        ),
+        checksum: DriveChecksumResolver(
+          client: client,
+          headers: _signIn.headers,
+        ),
+      );
+      await operation.recoverCompletedCleanup(
+        pairId: widget.pair.id,
+        expectedAccountId: account,
+        currentAccountId: () => _signIn.accountId,
+        parentId: parent,
+        relativePath: path,
+        networkPermitted: permitted,
+        verifyParent: () async =>
+            await paths.resolveVerified(
+              rootId: widget.pair.driveFolderId,
+              relativePath: parentPath,
+              networkPermitted: permitted,
+            ) ==
+            parent,
+      );
+      final pending = await (history as UploadIntentStore).pendingUploadPaths(
+        widget.pair.id,
+      );
+      if (mounted) {
+        setState(() {
+          _pendingUploads = pending;
+          _baselineMessage = 'Pulizia completata per $path.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Pulizia non disponibile: il caricamento potrebbe richiedere ancora la ripresa o una verifica. Conserva file e coppia.',
+        );
+      }
+    } finally {
+      client?.close();
+      await history?.close();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<bool> _uploadOne(PreviewItem item) async {
     HistoryStore? history;
     PolicyHttpClient? client;
@@ -1847,6 +1949,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 leading: const Icon(Icons.pending_outlined),
                 title: Text(path),
                 subtitle: const Text('Caricamento da riconciliare'),
+                trailing: TextButton(
+                  onPressed: !_busy && _allowed && _foreground
+                      ? () => _recoverUploadCleanup(path)
+                      : null,
+                  child: const Text('Verifica pulizia'),
+                ),
               ),
           ],
           if (_pendingDirectories.isNotEmpty) ...[

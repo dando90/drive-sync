@@ -123,6 +123,8 @@ class PreviewLease implements SyncRunLease {
 class PreviewVault extends Fake implements SecretVault {
   @override
   Future<String?> read(String key) async => null;
+  @override
+  Future<void> delete(String key) async {}
 }
 
 class TwoMatchingFolders extends probe.TestFolders {
@@ -264,6 +266,34 @@ void main() {
     expect(button.onPressed, isNull);
     expect(history.entries, isEmpty);
     expect(guard.busy, isFalse);
+    await tester.ensureVisible(find.text('Verifica pulizia'));
+    await tester.tap(find.text('Verifica pulizia'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pulizia non disponibile'), findsOneWidget);
+    expect(await history.hasPendingUpload('pair', 'assente.txt'), isTrue);
+    final oldVersion = FileVersion(
+      fingerprint: 'c' * 64,
+      modifiedAt: DateTime.utc(2025),
+    );
+    history.entries['assente.txt'] = PreviousVersions(
+      local: oldVersion,
+      cloud: oldVersion,
+    );
+    final identity = newUploadIdentity(
+      'pair',
+      'account',
+      'drive',
+      'assente.txt',
+      oldVersion.fingerprint,
+    );
+    history.intents.entries['pair/assente.txt'] = (
+      sha256.convert(utf8.encode(identity)).toString(),
+      oldVersion.fingerprint,
+    );
+    await tester.tap(find.text('Verifica pulizia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pulizia completata per assente.txt.'), findsOneWidget);
+    expect(await history.hasPendingUpload('pair', 'assente.txt'), isFalse);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
