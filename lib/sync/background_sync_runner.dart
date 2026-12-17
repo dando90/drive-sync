@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../config/sync_settings.dart';
 import 'run_guard.dart';
 import 'sync_planner.dart';
@@ -34,6 +36,7 @@ class BackgroundSyncRunner {
   BackgroundSyncRunner({
     required this.loadSettings,
     required this.network,
+    required this.networkChanges,
     required this.guard,
     required this.authorization,
     required this.execute,
@@ -41,12 +44,14 @@ class BackgroundSyncRunner {
 
   final Future<SyncSettings> Function() loadSettings;
   final NetworkKind Function() network;
+  final Stream<NetworkKind> networkChanges;
   final SyncRunGuard guard;
   final BackgroundAuthorization authorization;
   final Future<void> Function(
     FolderPair pair,
     BackgroundAccountLease account,
     bool Function() permitted,
+    SyncRunGuard operationGuard,
   )
   execute;
 
@@ -76,12 +81,25 @@ class BackgroundSyncRunner {
       }
       final lease = await guard.tryAcquire(pair.id);
       if (lease == null) return BackgroundRunStatus.busy;
+      StreamSubscription<NetworkKind>? networkSubscription;
       try {
+        var invalidated = false;
+        networkSubscription = networkChanges.listen(
+          (state) {
+            if (!networkAllowed(policy, state)) invalidated = true;
+          },
+          onError: (_) => invalidated = true,
+          onDone: () => invalidated = true,
+        );
         if (cancelled()) return BackgroundRunStatus.interrupted;
-        if (!networkAllowed(policy, network())) {
+        if (invalidated || !networkAllowed(policy, network())) {
           return BackgroundRunStatus.networkDenied;
         }
         final account = await authorization.tryAcquire(expectedAccount);
+        if (invalidated || cancelled()) {
+          await account?.close();
+          return BackgroundRunStatus.interrupted;
+        }
         if (account == null) return BackgroundRunStatus.authorizationRequired;
         try {
           if (account.accountId != expectedAccount || !account.valid) {
@@ -100,7 +118,6 @@ class BackgroundSyncRunner {
                   policy) {
             return BackgroundRunStatus.configurationChanged;
           }
-          var invalidated = false;
           bool permitted() {
             if (cancelled() ||
                 !account.valid ||
@@ -112,7 +129,15 @@ class BackgroundSyncRunner {
           }
 
           if (!permitted()) return BackgroundRunStatus.interrupted;
-          await execute(pair, account, permitted);
+          final scope = ScopedRunGuard(pairId: pair.id, owner: lease);
+          try {
+            await execute(pair, account, permitted, scope);
+          } catch (_) {
+            if (!permitted()) return BackgroundRunStatus.interrupted;
+            rethrow;
+          } finally {
+            await scope.close();
+          }
           return permitted()
               ? BackgroundRunStatus.completed
               : BackgroundRunStatus.interrupted;
@@ -120,7 +145,11 @@ class BackgroundSyncRunner {
           await account.close();
         }
       } finally {
-        await lease.release();
+        try {
+          await networkSubscription?.cancel();
+        } finally {
+          await lease.release();
+        }
       }
     } catch (_) {
       // Do not leak credentials, request details or provider errors to status.
