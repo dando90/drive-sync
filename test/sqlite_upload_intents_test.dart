@@ -108,6 +108,8 @@ void main() {
         db = await databaseFactoryFfi.openDatabase(path);
         index = SqliteUploadIntents(db);
         expect(await index.hasPendingUpload('pair', 'folder/a'), isTrue);
+        expect(await index.pendingUploadPaths('pair'), ['folder/a']);
+        expect(await index.pendingUploadPaths('another-pair'), isEmpty);
         await prepare('a' * 64, 'b' * 64);
         await expectLater(prepare('c' * 64, 'd' * 64), throwsStateError);
         await expectLater(
@@ -127,6 +129,7 @@ void main() {
           sourceHash: 'b' * 64,
         );
         expect(await index.hasPendingUpload('pair', 'folder/a'), isFalse);
+        expect(await index.pendingUploadPaths('pair'), isEmpty);
       } finally {
         await db?.close();
         await dir.delete(recursive: true);

@@ -75,6 +75,19 @@ class SqliteUploadIntents implements UploadIntentStore {
   }
 
   @override
+  Future<List<String>> pendingUploadPaths(String pairId) async {
+    if (pairId.isEmpty) throw const FormatException('Coppia upload non valida');
+    final rows = await database.query(
+      'upload_intents',
+      columns: ['path'],
+      where: 'pair_id = ?',
+      whereArgs: [pairId],
+      orderBy: 'path',
+    );
+    return rows.map((row) => row['path'] as String).toList(growable: false);
+  }
+
+  @override
   Future<void> finishUpload({
     required String pairId,
     required String path,

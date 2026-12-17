@@ -131,6 +131,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
   String? _baselineMessage;
   double? _fileProgress;
   List<PendingDownload> _pendingDownloads = const [];
+  List<String> _pendingUploads = const [];
   List<PendingLocalDirectory> _pendingDirectories = const [];
 
   bool get _allowed => networkAllowed(
@@ -1115,6 +1116,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       _result = null;
       _baselineMessage = null;
       _pendingDownloads = const [];
+      _pendingUploads = const [];
       _pendingDirectories = const [];
     });
     HistoryStore? history;
@@ -1133,6 +1135,11 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (!mounted) return;
       final openedHistory = await _services.openHistory();
       history = openedHistory;
+      if (openedHistory is UploadIntentStore) {
+        final uploads = await (openedHistory as UploadIntentStore)
+            .pendingUploadPaths(widget.pair.id);
+        if (mounted) setState(() => _pendingUploads = uploads);
+      }
       final pending = openedHistory is DownloadRecoveryStore
           ? await (openedHistory as DownloadRecoveryStore).pendingDownloads(
               widget.pair.id,
@@ -1831,6 +1838,17 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
             ),
           if (_runStatusWarning != null) Text(_runStatusWarning!),
           if (_baselineMessage != null) Text(_baselineMessage!),
+          if (_pendingUploads.isNotEmpty) ...[
+            const Text(
+              'Caricamenti da verificare: se il file originale è ancora presente e invariato, ricalcola l’anteprima e prova a riprendere. Se manca o è cambiato, il recupero non è ancora disponibile: conserva i file e la coppia.',
+            ),
+            for (final path in _pendingUploads)
+              ListTile(
+                leading: const Icon(Icons.pending_outlined),
+                title: Text(path),
+                subtitle: const Text('Caricamento da riconciliare'),
+              ),
+          ],
           if (_pendingDirectories.isNotEmpty) ...[
             const Text(
               'Ci sono creazioni di cartelle locali da controllare prima di proseguire.',

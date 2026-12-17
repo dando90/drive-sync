@@ -42,6 +42,10 @@ class SqliteSyncHistory
       SqliteUploadIntents(database).hasPendingUpload(pairId, path);
 
   @override
+  Future<List<String>> pendingUploadPaths(String pairId) =>
+      SqliteUploadIntents(database).pendingUploadPaths(pairId);
+
+  @override
   Future<void> finishUpload({
     required String pairId,
     required String path,

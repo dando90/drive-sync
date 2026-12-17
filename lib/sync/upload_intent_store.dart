@@ -10,6 +10,9 @@ abstract interface class UploadIntentStore {
 
   Future<bool> hasPendingUpload(String pairId, String path);
 
+  /// Paths requiring reconciliation, including files no longer on either side.
+  Future<List<String>> pendingUploadPaths(String pairId);
+
   /// Remove only the exact intent after durable verification and cleanup.
   Future<void> finishUpload({
     required String pairId,

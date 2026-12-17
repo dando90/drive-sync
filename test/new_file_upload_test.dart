@@ -61,6 +61,13 @@ class MemoryUploadIntents implements UploadIntentStore {
   Future<bool> hasPendingUpload(String pairId, String path) async =>
       entries.containsKey('$pairId/$path');
   @override
+  Future<List<String>> pendingUploadPaths(String pairId) async =>
+      entries.keys
+          .where((key) => key.startsWith('$pairId/'))
+          .map((key) => key.substring(pairId.length + 1))
+          .toList()
+        ..sort();
+  @override
   Future<void> finishUpload({
     required String pairId,
     required String path,

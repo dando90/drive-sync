@@ -66,6 +66,9 @@ class PreviewHistory extends Fake
   Future<bool> hasPendingUpload(String pairId, String path) =>
       intents.hasPendingUpload(pairId, path);
   @override
+  Future<List<String>> pendingUploadPaths(String pairId) =>
+      intents.pendingUploadPaths(pairId);
+  @override
   Future<void> finishUpload({
     required String pairId,
     required String path,
@@ -184,6 +187,12 @@ void main() {
     final network = PreviewNetwork();
     addTearDown(network.events.close);
     final history = PreviewHistory();
+    await history.intents.prepareUpload(
+      pairId: 'pair',
+      path: 'assente.txt',
+      identityHash: 'b' * 64,
+      sourceHash: 'c' * 64,
+    );
     final guard = PreviewGuard();
     await tester.pumpWidget(
       MaterialApp(
@@ -242,6 +251,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Accedi e calcola anteprima'));
     await tester.pumpAndSettle();
+    expect(find.text('assente.txt'), findsOneWidget);
+    expect(find.text('Caricamento da riconciliare'), findsOneWidget);
     expect(find.text('File identici da registrare: 1'), findsOneWidget);
     expect(
       find.textContaining('caricamenti interrotti prima di riconoscere'),
