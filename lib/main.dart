@@ -12,17 +12,19 @@ import 'drive/drive_folder_browser.dart';
 import 'platform/platform_services.dart';
 import 'sync/sync_planner.dart';
 import 'sync/sync_preview_page.dart';
+import 'sync/run_guard.dart';
 
 void main() => runApp(const DriveSyncApp());
 
 class DriveSyncApp extends StatelessWidget {
-  const DriveSyncApp({super.key});
+  const DriveSyncApp({super.key, this.runGuard});
+  final SyncRunGuard? runGuard;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'DriveSync',
     theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
-    home: const SettingsPage(),
+    home: SettingsPage(runGuard: runGuard),
   );
 }
 
@@ -73,7 +75,8 @@ String manualRunLabel(ManualRunSummary summary) {
 }
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.runGuard});
+  final SyncRunGuard? runGuard;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -119,7 +122,23 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _save(SyncSettings settings) async {
     try {
-      await _repository.save(settings);
+      final expected = _settings;
+      if (expected == null) return;
+      final outcome = await GuardedSettingsRepository(
+        repository: _repository,
+        guard: widget.runGuard ?? PlatformServices.current().runGuard,
+      ).saveIfUnchanged(expected: expected, updated: settings);
+      if (outcome != SettingsSaveResult.saved) {
+        if (outcome == SettingsSaveResult.changed) await _load();
+        if (mounted) {
+          setState(
+            () => _error = outcome == SettingsSaveResult.busy
+                ? 'Sincronizzazione in corso: riprova dopo il termine.'
+                : 'Le impostazioni sono cambiate: controllale e riprova.',
+          );
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           _settings = settings;

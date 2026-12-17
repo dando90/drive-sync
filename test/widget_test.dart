@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'new_file_upload_test.dart' show MemoryGuard;
 
 void main() {
   setUp(
@@ -62,7 +63,7 @@ void main() {
         completed: 1,
       ),
     );
-    await tester.pumpWidget(const DriveSyncApp());
+    await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bidirezionale'));
     await tester.pumpAndSettle();
@@ -107,7 +108,7 @@ void main() {
           issue: ManualRunIssue.other,
         ),
       );
-      await tester.pumpWidget(const DriveSyncApp());
+      await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Ultimo caricamento file: interrotto (1/3 file)'),
@@ -156,11 +157,39 @@ void main() {
     },
   );
   testWidgets('mostra lo stato di sviluppo', (tester) async {
-    await tester.pumpWidget(const DriveSyncApp());
+    await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
     await tester.pumpAndSettle();
     expect(find.textContaining('prova manuale'), findsOneWidget);
     expect(find.byType(MaterialApp), findsOneWidget);
     expect(find.text('Aggiungi coppia'), findsOneWidget);
+  });
+  testWidgets('does not remove a pair while synchronization holds the guard', (
+    tester,
+  ) async {
+    final repository = SettingsRepository();
+    await repository.save(
+      const SyncSettings(
+        defaultNetwork: NetworkPolicy.wifiOnly,
+        pairs: [
+          FolderPair(
+            id: 'pair',
+            localTreeUri: 'local',
+            driveFolderId: 'drive',
+            direction: SyncDirection.bidirectional,
+          ),
+        ],
+      ),
+    );
+    final guard = MemoryGuard()..held = true;
+    await tester.pumpWidget(DriveSyncApp(runGuard: guard));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Rimuovi coppia'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Sincronizzazione in corso: riprova dopo il termine.'),
+      findsOneWidget,
+    );
+    expect((await repository.load()).pairs.single.id, 'pair');
   });
   testWidgets(
     'editing an existing pair preserves its identity and Drive label',
@@ -181,7 +210,7 @@ void main() {
           ],
         ),
       );
-      await tester.pumpWidget(const DriveSyncApp());
+      await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bidirezionale'));
       await tester.pumpAndSettle();
@@ -218,7 +247,7 @@ void main() {
         ],
       ),
     );
-    await tester.pumpWidget(const DriveSyncApp());
+    await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
     await tester.pumpAndSettle();
     expect(
       find.textContaining('Memoria interna / Download / Prova'),
