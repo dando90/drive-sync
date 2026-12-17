@@ -22,6 +22,44 @@ class History implements SyncHistory {
 void main() {
   final version = FileVersion(fingerprint: 'a', modifiedAt: DateTime.utc(2025));
   test(
+    'one-way upload skips hashing only untracked destination-only files',
+    () async {
+      final history = History()
+        ..values['tracked'] = PreviousVersions(local: version, cloud: version);
+      final hashed = <String>[];
+      final preview = SyncPreview(
+        localScan: () async => const LocalSnapshot(files: []),
+        driveScan: () async => DriveInventoryResult(
+          files: [
+            for (final name in ['untouched', 'tracked'])
+              DriveBinaryFile(
+                id: name,
+                path: name,
+                modifiedAt: DateTime.utc(2025),
+                size: 1,
+                sha256: null,
+              ),
+          ],
+          unsupported: const [],
+        ),
+        checksum: (file, _) async {
+          hashed.add(file.path);
+          return 'a';
+        },
+        history: history,
+      );
+      final result = await preview.inspect(
+        pairId: 'pair',
+        direction: SyncDirection.localToCloud,
+        networkPermitted: () => true,
+      );
+      expect(hashed, ['tracked']);
+      expect(result.items.map((item) => item.path), ['tracked']);
+      expect(result.items.single.action, SyncAction.deleteCloud);
+      expect(history.saved, isFalse);
+    },
+  );
+  test(
     'does not call a Drive folder empty when it contains unsupported documents',
     () async {
       final preview = SyncPreview(

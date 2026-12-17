@@ -163,6 +163,15 @@ class SyncPreview {
       if (underAny(file.path, unsupported) || underAny(file.path, roots)) {
         continue;
       }
+      // On a first one-way upload, a destination-only file is preserved and
+      // cannot cause any operation or baseline. Its content need not be read.
+      // Keep it in remoteEntries for tree and empty-directory checks. A tracked
+      // file still needs a checksum to detect edits and possible deletions.
+      if (direction == SyncDirection.localToCloud &&
+          local[file.path] == null &&
+          previous[file.path] == null) {
+        continue;
+      }
       checkNetwork();
       final digest = await checksum(file, networkPermitted);
       remote[file.path] = FileVersion(
