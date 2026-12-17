@@ -27,7 +27,7 @@ class ScopedRunGuard implements SyncRunGuard {
     if (_closing || requestedPairId != pairId || _loan != null) return null;
     final loan = Completer<void>();
     _loan = loan;
-    return _ScopedRunLease(() {
+    return _ScopedRunLease(_owner, () {
       if (identical(_loan, loan)) _loan = null;
       if (!loan.isCompleted) loan.complete();
     });
@@ -41,7 +41,8 @@ class ScopedRunGuard implements SyncRunGuard {
 }
 
 class _ScopedRunLease implements SyncRunLease {
-  _ScopedRunLease(this._onRelease);
+  _ScopedRunLease(this._owner, this._onRelease);
+  final SyncRunLease _owner;
   final void Function() _onRelease;
   bool _released = false;
   @override
@@ -50,4 +51,11 @@ class _ScopedRunLease implements SyncRunLease {
     _released = true;
     _onRelease();
   }
+}
+
+/// Returns the owner only while a scoped loan is active. Platform adapters
+/// must call this immediately before each native operation, never cache it.
+SyncRunLease? activePlatformLease(SyncRunLease lease) {
+  if (lease is _ScopedRunLease) return lease._released ? null : lease._owner;
+  return lease;
 }

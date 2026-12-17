@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../ports/new_file_destination.dart';
+import '../sync/run_guard.dart';
 import 'android_download_target.dart';
 import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
@@ -22,7 +23,7 @@ class AndroidExperimentalDownloadDestination
   }) : _targetInspector = targetInspector ?? AndroidDownloadTargetInspector();
 
   final String pairId;
-  final AndroidRunLease lease;
+  final SyncRunLease lease;
   final SqliteDownloadJournal journal;
   final AndroidTreeScanner scanner;
   final bool Function() permitted;
@@ -91,7 +92,7 @@ class AndroidExperimentalDownloadDestination
     final source = await journal.loadSource(current);
     if (source == null) throw StateError('Sorgente download non disponibile');
     _check();
-    final created = await lease.createExperimental(
+    final created = await requireAndroidRunLease(lease).createExperimental(
       path: current.path,
       operationId: current.operationId,
       expectedRoot: current.rootId,
@@ -126,7 +127,7 @@ class AndroidExperimentalDownloadDestination
         before.size > source.size) {
       throw StateError('File locale non riconoscibile');
     }
-    await lease.appendAllExperimental(
+    await requireAndroidRunLease(lease).appendAllExperimental(
       path: current.path,
       operationId: current.operationId,
       offset: before.size,

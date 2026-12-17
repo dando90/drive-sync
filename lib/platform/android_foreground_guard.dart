@@ -5,6 +5,14 @@ import 'android_experimental_journal_append.dart';
 import 'android_experimental_journal_create.dart';
 import 'android_experimental_journal_directory_create.dart';
 
+AndroidRunLease requireAndroidRunLease(SyncRunLease lease) {
+  final active = activePlatformLease(lease);
+  if (active is! AndroidRunLease) {
+    throw StateError('Blocco Android non disponibile');
+  }
+  return active;
+}
+
 /// Android guard for the foreground prototype. Cooperating app processes must
 /// use the same private lock file; non-cooperating apps are not constrained.
 /// An abandoned owner in a surviving process is never expired by time.

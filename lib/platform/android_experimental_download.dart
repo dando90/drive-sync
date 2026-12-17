@@ -19,7 +19,6 @@ import 'android_experimental_download_destination.dart';
 import 'android_download_target.dart';
 import 'android_directory_target_inspector.dart';
 import 'android_experimental_directory_creation.dart';
-import 'android_foreground_guard.dart';
 import 'android_tree_scanner.dart';
 import 'journaled_new_file_download.dart';
 import 'private_download_stage.dart';
@@ -270,9 +269,6 @@ class AndroidExperimentalDownload implements ExperimentalDownload {
         journal: journal,
         downloader: DriveDownload(client: client, headers: auth.headers),
         destinationForLease: (lease) {
-          if (lease is! AndroidRunLease) {
-            throw StateError('Blocco Android non disponibile');
-          }
           return AndroidExperimentalDownloadDestination(
             pairId: pair.id,
             lease: lease,

@@ -1,11 +1,36 @@
 import 'package:drivesync/platform/android_foreground_guard.dart';
 import 'package:drivesync/platform/android_experimental_journal_append.dart';
 import 'package:drivesync/platform/android_experimental_journal_create.dart';
+import 'package:drivesync/sync/run_guard.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'a borrowed Android capability expires when the loan is released',
+    () async {
+      const channel = MethodChannel('test/guard-borrowed');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'acquire' ? 'token' : true,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final owner = (await AndroidForegroundGuard(
+        channel: channel,
+      ).tryAcquire('pair'))!;
+      final scope = ScopedRunGuard(pairId: 'pair', owner: owner);
+      final borrowed = (await scope.tryAcquire('pair'))!;
+      expect(requireAndroidRunLease(borrowed), same(owner));
+      await borrowed.release();
+      expect(() => requireAndroidRunLease(borrowed), throwsStateError);
+      await scope.close();
+      expect(await scope.tryAcquire('pair'), isNull);
+      await owner.release();
+    },
+  );
   test('experimental block loop stops after the permission changes', () async {
     const guardChannel = MethodChannel('test/guard-block-loop');
     const appendChannel = MethodChannel('test/append-block-loop');

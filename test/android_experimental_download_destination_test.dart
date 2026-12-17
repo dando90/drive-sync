@@ -12,6 +12,7 @@ import 'package:drivesync/platform/journaled_new_file_download.dart';
 import 'package:drivesync/platform/private_download_stage.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
+import 'package:drivesync/sync/run_guard.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -258,8 +259,10 @@ void main() {
         directory: directory,
         identity: identity,
       );
+      final owner = (await guard.tryAcquire('pair'))!;
+      final scope = ScopedRunGuard(pairId: 'pair', owner: owner);
       final operation = JournaledNewFileDownload.experimental(
-        guard: guard,
+        guard: scope,
         journal: journal,
         downloader: DriveDownload(
           client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
@@ -267,7 +270,7 @@ void main() {
         ),
         destinationForLease: (lease) => AndroidExperimentalDownloadDestination(
           pairId: 'pair',
-          lease: lease as AndroidRunLease,
+          lease: lease,
           journal: journal,
           scanner: AndroidTreeScanner(channel: foldersChannel),
           targetInspector: AndroidDownloadTargetInspector(
@@ -296,6 +299,8 @@ void main() {
         (await SqliteSyncHistory(db).load('pair'))['file']!.local!.fingerprint,
         hash,
       );
+      await scope.close();
+      await owner.release();
     },
   );
 }

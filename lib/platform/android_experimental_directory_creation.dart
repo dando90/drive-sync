@@ -24,10 +24,7 @@ class AndroidExperimentalDirectoryCreation {
     journal: journal,
     inspect: _inspector.inspect,
     create: (lease, record) {
-      if (lease is! AndroidRunLease) {
-        throw StateError('Blocco Android non disponibile');
-      }
-      return lease.createDirectoryExperimental(
+      return requireAndroidRunLease(lease).createDirectoryExperimental(
         path: record.path,
         operationId: record.operationId,
         expectedRoot: record.rootId,
