@@ -55,6 +55,24 @@ class PlatformServices {
   final Future<String?> Function(String root, String path)?
   inspectLocalDirectory;
 
+  /// Requires the application-context plugins to have been registered on this
+  /// engine. Selection, display controls and experimental local writes remain
+  /// unavailable; the caller owns the verified background authentication.
+  factory PlatformServices.androidBackground({required DriveAuth auth}) {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Piattaforma non ancora supportata');
+    }
+    return PlatformServices(
+      local: AndroidLocalFolders.background(),
+      network: AndroidNetworkMonitor(),
+      auth: auth,
+      openHistory: SqliteSyncHistory.open,
+      runGuard: AndroidForegroundGuard(),
+      vault: PlatformSecretVault(),
+      displayAwake: _UnsupportedDisplayAwake(),
+    );
+  }
+
   factory PlatformServices.current() {
     if (Platform.isAndroid) {
       final guard = AndroidForegroundGuard();

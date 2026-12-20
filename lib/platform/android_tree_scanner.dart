@@ -28,6 +28,10 @@ class AndroidTreeScanner {
     : _channel = channel ?? const MethodChannel('it.drivesync/folders');
   final MethodChannel _channel;
 
+  /// Keep random reads on the same bridge that produced the file metadata.
+  AndroidUploadSource openUploadSource(AndroidScannedFile file) =>
+      AndroidUploadSource(file, channel: _channel);
+
   Future<List<AndroidScannedFile>> scan(String treeUri) async =>
       (await scanSnapshot(treeUri)).files;
 

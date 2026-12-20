@@ -10,18 +10,17 @@ import java.util.UUID
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "it.drivesync/folders"
     private val selectFolder = 1001
     private var pending: MethodChannel.Result? = null
     private val scannerExecutor = Executors.newSingleThreadExecutor()
-    private var networkMonitor: NetworkMonitor? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(SilentGoogleAuthorizationPlugin())
+        flutterEngine.plugins.add(AndroidRuntimePlugin())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/display")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setAwake") {
@@ -36,33 +35,12 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/run_guard")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "acquire" -> {
-                        try {
-                            result.success(ProcessFileLock.tryAcquire(File(filesDir, "drivesync_run.lock")))
-                        } catch (e: Exception) {
-                            result.error("lock_unavailable", "Impossibile coordinare la sincronizzazione", null)
-                        }
-                    }
-                    "release" -> {
-                        val token = call.argument<String>("token")
-                        try {
-                            result.success(token != null && ProcessFileLock.release(token))
-                        } catch (e: Exception) {
-                            result.error("lock_release_failed", "Impossibile rilasciare il blocco", null)
-                        }
-                    }
-                    else -> result.notImplemented()
-                }
-            }
-        networkMonitor = NetworkMonitor(this).also {
-            EventChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/network").setStreamHandler(it)
-        }
+        val safRead = SafReadChannelHandler(contentResolver, scannerExecutor)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "privateJournalDownloadDirectory") {
+                if (safRead.handle(call, result)) {
+                    // Handled by the shared foreground/headless read bridge.
+                } else if (call.method == "privateJournalDownloadDirectory") {
                     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         result.success(File(filesDir, "download-staging").absolutePath)
                     } else {
@@ -216,43 +194,6 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.error("target_unavailable", "Destinazione non disponibile", null) }
                         }
                     }
-                } else if (call.method == "scanTree" || call.method == "scanRootFile" || call.method == "scanRelativeFile" || call.method == "inspectRelativeFile") {
-                    val rawUri = call.argument<String>("treeUri")
-                    val name = call.argument<String>("name")
-                    if (rawUri.isNullOrEmpty() || (call.method != "scanTree" && name.isNullOrEmpty()) || (call.method == "scanRootFile" && name?.contains('/') == true)) {
-                        result.error("invalid_tree", "Cartella non valida", null)
-                    } else {
-                        scannerExecutor.execute {
-                            try {
-                                val files = SafScanner(contentResolver).scan(Uri.parse(rawUri), if (call.method == "scanTree") null else name, call.method == "inspectRelativeFile")
-                                runOnUiThread { result.success(files) }
-                            } catch (e: SecurityException) {
-                                runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("scan_failed", e.message, null) }
-                            }
-                        }
-                    }
-                } else if (call.method == "readChunk") {
-                    val rawUri = call.argument<String>("uri")
-                    val offset = call.argument<Number>("offset")?.toLong()
-                    val count = call.argument<Number>("count")?.toInt()
-                    val size = call.argument<Number>("size")?.toLong()
-                    val modified = call.argument<Number>("modifiedMillis")?.toLong()
-                    if (rawUri == null || offset == null || count == null || size == null || modified == null) {
-                        result.error("invalid_read", "Parametri lettura non validi", null)
-                    } else {
-                        scannerExecutor.execute {
-                            try {
-                                val bytes = SafReader(contentResolver).read(Uri.parse(rawUri), offset, count, size, modified)
-                                runOnUiThread { result.success(bytes) }
-                            } catch (e: SecurityException) {
-                                runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("read_failed", e.message, null) }
-                            }
-                        }
-                    }
                 } else if (call.method != "pickFolder") {
                     result.notImplemented()
                 } else if (pending != null) {
@@ -275,7 +216,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        networkMonitor?.close()
         scannerExecutor.shutdownNow()
         super.onDestroy()
     }

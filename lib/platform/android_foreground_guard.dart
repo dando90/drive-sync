@@ -13,7 +13,7 @@ AndroidRunLease requireAndroidRunLease(SyncRunLease lease) {
   return active;
 }
 
-/// Android guard for the foreground prototype. Cooperating app processes must
+/// Android guard for engines with the runtime plugin. Cooperating processes must
 /// use the same private lock file; non-cooperating apps are not constrained.
 /// An abandoned owner in a surviving process is never expired by time.
 class AndroidForegroundGuard implements SyncRunGuard {

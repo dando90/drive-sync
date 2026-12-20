@@ -15,6 +15,11 @@ class AndroidLocalFolders implements LocalFolders {
   }) : _picker = picker ?? LocalFolderPicker(),
        _scanner = scanner ?? AndroidTreeScanner(),
        _appendProbe = appendProbe ?? AndroidAppendAccessProbe();
+  factory AndroidLocalFolders.background() => AndroidLocalFolders(
+    scanner: AndroidTreeScanner(
+      channel: const MethodChannel('it.drivesync/background_folders'),
+    ),
+  );
   final LocalFolderPicker _picker;
   final AndroidTreeScanner _scanner;
   final AndroidAppendAccessProbe _appendProbe;
@@ -93,6 +98,6 @@ class AndroidLocalFolders implements LocalFolders {
     if (file.version.fingerprint != expected.fingerprint) {
       throw StateError('File locale non trovato o modificato');
     }
-    return AndroidUploadSource(file);
+    return _scanner.openUploadSource(file);
   }
 }

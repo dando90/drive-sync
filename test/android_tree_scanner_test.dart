@@ -58,6 +58,39 @@ void main() {
   });
 
   test(
+    'background source scans and reads using the headless channel',
+    () async {
+      const background = MethodChannel('it.drivesync/background_folders');
+      final methods = <String>[];
+      messenger.setMockMethodCallHandler(background, (call) async {
+        methods.add(call.method);
+        if (call.method == 'scanRootFile') {
+          return [
+            {
+              'path': 'a',
+              'uri': 'content://test/document/a',
+              'size': 3,
+              'sha256': 'a' * 64,
+              'modifiedMillis': 1700000000000,
+            },
+          ];
+        }
+        if (call.method == 'readChunk') return Uint8List.fromList([1, 2, 3]);
+        throw StateError('unexpected method');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(background, null));
+      final folders = AndroidLocalFolders.background();
+      final source = await folders.openSource(
+        'content://tree/id',
+        'a',
+        FileVersion(fingerprint: 'a' * 64, modifiedAt: DateTime.utc(2025)),
+      );
+      expect(await source.read(0, 3), [1, 2, 3]);
+      expect(methods, ['scanRootFile', 'readChunk']);
+    },
+  );
+
+  test(
     'inspects only the requested root file through the native adapter',
     () async {
       messenger.setMockMethodCallHandler(channel, (call) async {
