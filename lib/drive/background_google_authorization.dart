@@ -18,7 +18,10 @@ abstract interface class SilentGoogleGrant {
 }
 
 abstract interface class SilentGoogleGrantSource {
-  Future<SilentGoogleGrant?> tryAcquire(String expectedAccountId);
+  Future<SilentGoogleGrant?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  });
 }
 
 abstract interface class BackgroundDriveAccountLease
@@ -68,27 +71,31 @@ class BackgroundGoogleAuthorization implements BackgroundAuthorization {
     '/.well-known/openid-configuration',
   );
 
-  Future<Map<String, dynamic>> _getJson(Uri uri, {String? bearer}) async {
-    if (!networkPermitted()) throw StateError('Rete non consentita');
+  Future<Map<String, dynamic>> _getJson(
+    Uri uri, {
+    required bool Function() permitted,
+    String? bearer,
+  }) async {
+    if (!permitted()) throw StateError('Rete non consentita');
     final request = http.Request('GET', uri)..followRedirects = false;
     if (bearer != null) request.headers['Authorization'] = 'Bearer $bearer';
     final response = await client.send(request);
-    if (bearer != null && networkPermitted() && response.statusCode == 401) {
+    if (bearer != null && permitted() && response.statusCode == 401) {
       await response.stream.listen(null).cancel();
       throw const _RejectedGoogleToken();
     }
-    if (!networkPermitted() || response.statusCode != 200) {
+    if (!permitted() || response.statusCode != 200) {
       await response.stream.listen(null).cancel();
       throw StateError('Verifica account non disponibile');
     }
     final bytes = <int>[];
     await for (final chunk in response.stream) {
-      if (!networkPermitted() || bytes.length + chunk.length > 65536) {
+      if (!permitted() || bytes.length + chunk.length > 65536) {
         throw StateError('Verifica account non disponibile');
       }
       bytes.addAll(chunk);
     }
-    if (!networkPermitted()) throw StateError('Rete non consentita');
+    if (!permitted()) throw StateError('Rete non consentita');
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Risposta identità non valida');
@@ -98,22 +105,24 @@ class BackgroundGoogleAuthorization implements BackgroundAuthorization {
 
   @override
   Future<BackgroundDriveAccountLease?> tryAcquire(
-    String expectedAccountId,
-  ) async {
-    if (expectedAccountId.isEmpty || !networkPermitted()) return null;
+    String expectedAccountId, {
+    required bool Function() permitted,
+  }) async {
+    bool allowed() => permitted() && networkPermitted();
+    if (expectedAccountId.isEmpty || !allowed()) return null;
     SilentGoogleGrant? grant;
     var retained = false;
     try {
-      grant = await source.tryAcquire(expectedAccountId);
-      if (grant == null || !grant.valid || !networkPermitted()) return null;
+      grant = await source.tryAcquire(expectedAccountId, permitted: allowed);
+      if (grant == null || !grant.valid || !allowed()) return null;
       final token = await grant.accessToken();
       if (token == null ||
           !RegExp(r'^[A-Za-z0-9._~+/-]+=*$').hasMatch(token) ||
           !grant.valid ||
-          !networkPermitted()) {
+          !allowed()) {
         return null;
       }
-      final discovery = await _getJson(_discovery);
+      final discovery = await _getJson(_discovery, permitted: allowed);
       final endpoint = Uri.tryParse(
         discovery['userinfo_endpoint'] is String
             ? discovery['userinfo_endpoint'] as String
@@ -130,10 +139,8 @@ class BackgroundGoogleAuthorization implements BackgroundAuthorization {
           endpoint.userInfo.isNotEmpty) {
         return null;
       }
-      final user = await _getJson(endpoint, bearer: token);
-      if (user['sub'] != expectedAccountId ||
-          !grant.valid ||
-          !networkPermitted()) {
+      final user = await _getJson(endpoint, permitted: allowed, bearer: token);
+      if (user['sub'] != expectedAccountId || !grant.valid || !allowed()) {
         return null;
       }
       retained = true;

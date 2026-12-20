@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drivesync/drive/background_google_authorization.dart';
@@ -9,6 +10,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'new_file_upload_test.dart' show MemoryVault;
+
+class DelayedVault extends MemoryVault {
+  final entered = Completer<void>();
+  final resume = Completer<void>();
+  @override
+  Future<String?> read(String key) async {
+    entered.complete();
+    await resume.future;
+    return super.read(key);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -46,10 +58,16 @@ void main() {
         directory: directory,
         channel: channel,
       );
-      expect(await source.tryAcquire('account-id'), isNull);
+      expect(
+        await source.tryAcquire('account-id', permitted: () => true),
+        isNull,
+      );
       expect(calls, 0);
       await directory.remember('account-id', 'user@example.com');
-      expect(await source.tryAcquire('account-id'), isNull);
+      expect(
+        await source.tryAcquire('account-id', permitted: () => true),
+        isNull,
+      );
       expect(calls, 1);
     },
   );
@@ -84,9 +102,12 @@ void main() {
               : http.Response(jsonEncode({'sub': subject}), 200),
         ),
       );
-      expect(await auth.tryAcquire('account-id'), isNull);
+      expect(
+        await auth.tryAcquire('account-id', permitted: () => true),
+        isNull,
+      );
       subject = 'account-id';
-      final lease = await auth.tryAcquire('account-id');
+      final lease = await auth.tryAcquire('account-id', permitted: () => true);
       expect(lease, isNotNull);
       expect(await lease!.headers(), {'Authorization': 'Bearer test-token'});
       await lease.close();
@@ -105,8 +126,36 @@ void main() {
       directory: directory,
       channel: channel,
     );
-    expect(await source.tryAcquire('account-id'), isNull);
+    expect(
+      await source.tryAcquire('account-id', permitted: () => true),
+      isNull,
+    );
   });
+
+  test(
+    'network denial during account lookup prevents the native request',
+    () async {
+      final vault = DelayedVault();
+      final directory = GoogleAccountDirectory(vault);
+      await directory.remember('account-id', 'user@example.com');
+      var allowed = true;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        calls++;
+        return 'test-token';
+      });
+      final source = AndroidSilentGoogleGrantSource(
+        directory: directory,
+        channel: channel,
+      );
+      final pending = source.tryAcquire('account-id', permitted: () => allowed);
+      await vault.entered.future;
+      allowed = false;
+      vault.resume.complete();
+      expect(await pending, isNull);
+      expect(calls, 0);
+    },
+  );
 
   test(
     'a rejected token is cleared once and the local grant is invalidated',
@@ -124,7 +173,7 @@ void main() {
       final grant = (await AndroidSilentGoogleGrantSource(
         directory: directory,
         channel: channel,
-      ).tryAcquire('account-id'))!;
+      ).tryAcquire('account-id', permitted: () => true))!;
       await grant.invalidate();
       await grant.invalidate();
       expect(clears, 1);

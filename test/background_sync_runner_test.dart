@@ -37,7 +37,10 @@ class TestAuthorization implements BackgroundAuthorization {
   TestAccount? account;
   int calls = 0;
   @override
-  Future<BackgroundAccountLease?> tryAcquire(String expectedAccountId) async {
+  Future<BackgroundAccountLease?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  }) async {
     calls++;
     return account;
   }

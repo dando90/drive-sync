@@ -14,7 +14,10 @@ abstract interface class BackgroundAccountLease {
 
 abstract interface class BackgroundAuthorization {
   /// Returns null if the correct account cannot be authorized without UI.
-  Future<BackgroundAccountLease?> tryAcquire(String expectedAccountId);
+  Future<BackgroundAccountLease?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  });
 }
 
 enum BackgroundRunStatus {
@@ -95,8 +98,18 @@ class BackgroundSyncRunner {
         if (invalidated || !networkAllowed(policy, network())) {
           return BackgroundRunStatus.networkDenied;
         }
-        final account = await authorization.tryAcquire(expectedAccount);
-        if (invalidated || cancelled()) {
+        bool authorizationPermitted() {
+          if (cancelled() || !networkAllowed(policy, network())) {
+            invalidated = true;
+          }
+          return !invalidated;
+        }
+
+        final account = await authorization.tryAcquire(
+          expectedAccount,
+          permitted: authorizationPermitted,
+        );
+        if (!authorizationPermitted()) {
           await account?.close();
           return BackgroundRunStatus.interrupted;
         }
@@ -119,10 +132,9 @@ class BackgroundSyncRunner {
             return BackgroundRunStatus.configurationChanged;
           }
           bool permitted() {
-            if (cancelled() ||
-                !account.valid ||
+            if (!account.valid ||
                 account.accountId != expectedAccount ||
-                !networkAllowed(policy, network())) {
+                !authorizationPermitted()) {
               invalidated = true;
             }
             return !invalidated;

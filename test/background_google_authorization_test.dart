@@ -10,6 +10,8 @@ import 'package:drivesync/drive/new_file_upload.dart';
 import 'package:drivesync/drive/resumable_upload.dart';
 import 'package:drivesync/drive/secure_upload_sessions.dart';
 import 'package:drivesync/sync/background_sync_runner.dart';
+import 'package:drivesync/sync/network_gate.dart';
+import 'package:drivesync/sync/policy_http_client.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -45,9 +47,40 @@ class TestSource implements SilentGoogleGrantSource {
   final TestGrant? grant;
   int calls = 0;
   @override
-  Future<SilentGoogleGrant?> tryAcquire(String expectedAccountId) async {
+  Future<SilentGoogleGrant?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  }) async {
     calls++;
     return grant;
+  }
+}
+
+class DelayedSource implements SilentGoogleGrantSource {
+  DelayedSource(this.grant);
+  final TestGrant grant;
+  final entered = Completer<void>();
+  final resume = Completer<void>();
+  @override
+  Future<SilentGoogleGrant?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  }) async {
+    entered.complete();
+    await resume.future;
+    return grant;
+  }
+}
+
+class BlockingIdentityClient extends http.BaseClient {
+  final started = Completer<void>();
+  final aborted = Completer<void>();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    started.complete();
+    await (request as http.Abortable).abortTrigger;
+    aborted.complete();
+    throw http.RequestAbortedException(request.url);
   }
 }
 
@@ -75,7 +108,7 @@ void main() {
         return http.Response('{"sub":"account-id"}', 200);
       }),
     );
-    final lease = await auth.tryAcquire('account-id');
+    final lease = await auth.tryAcquire('account-id', permitted: () => true);
     expect(lease, isNotNull);
     expect(lease!.accountId, 'account-id');
     expect(await lease.headers(), {'Authorization': 'Bearer test-token'});
@@ -123,7 +156,10 @@ void main() {
             return http.Response('{"sub":"different-account"}', 200);
           }),
         );
-        expect(await auth.tryAcquire('account-id'), isNull);
+        expect(
+          await auth.tryAcquire('account-id', permitted: () => true),
+          isNull,
+        );
         expect(grant.closed, isTrue);
         expect(requests, malicious ? 1 : 2);
       }
@@ -142,7 +178,10 @@ void main() {
             (_) async => throw StateError('unexpected request'),
           ),
         );
-        expect(await auth.tryAcquire('account-id'), isNull);
+        expect(
+          await auth.tryAcquire('account-id', permitted: () => true),
+          isNull,
+        );
         expect(source.calls, 1);
         if (grant != null) expect(grant.closed, isTrue);
       }
@@ -165,7 +204,10 @@ void main() {
           return response;
         }),
       );
-      expect(await auth.tryAcquire('account-id'), isNull);
+      expect(
+        await auth.tryAcquire('account-id', permitted: () => true),
+        isNull,
+      );
       expect(requests, 1);
       expect(grant.closed, isTrue);
     }
@@ -184,7 +226,10 @@ void main() {
           return http.Response(jsonEncode(discovery), 200);
         }),
       );
-      expect(await auth.tryAcquire('account-id'), isNull);
+      expect(
+        await auth.tryAcquire('account-id', permitted: () => true),
+        isNull,
+      );
       expect(grant.closed, isTrue);
     },
   );
@@ -200,7 +245,7 @@ void main() {
             : http.Response('', 401),
       ),
     );
-    expect(await auth.tryAcquire('account-id'), isNull);
+    expect(await auth.tryAcquire('account-id', permitted: () => true), isNull);
     expect(grant.invalidated, isTrue);
     expect(grant.closed, isTrue);
   });
@@ -218,7 +263,10 @@ void main() {
               : http.Response('{"sub":"account-id"}', 200),
         ),
       );
-      final lease = (await auth.tryAcquire('account-id'))!;
+      final lease = (await auth.tryAcquire(
+        'account-id',
+        permitted: () => true,
+      ))!;
       var requests = 0;
       final client = BackgroundDriveCredentialClient(
         MockClient((_) async {
@@ -256,7 +304,7 @@ void main() {
             : http.Response('{"sub":"account-id"}', 200),
       ),
     );
-    final lease = (await auth.tryAcquire('account-id'))!;
+    final lease = (await auth.tryAcquire('account-id', permitted: () => true))!;
     final client = BackgroundDriveCredentialClient(
       MockClient((_) async => http.Response('', 403)),
       lease,
@@ -269,6 +317,152 @@ void main() {
     expect(grant.invalidated, isFalse);
     await lease.close();
     client.close();
+  });
+
+  test(
+    'a temporary forbidden network during token acquisition prevents identity requests',
+    () async {
+      final events = StreamController<NetworkKind>.broadcast(sync: true);
+      addTearDown(events.close);
+      var network = NetworkKind.wifi;
+      final grant = TestGrant('test-token');
+      final source = DelayedSource(grant);
+      var requests = 0;
+      final auth = BackgroundGoogleAuthorization(
+        source: source,
+        networkPermitted: () => true,
+        client: MockClient((_) async {
+          requests++;
+          return http.Response('{}', 200);
+        }),
+      );
+      final runner = BackgroundSyncRunner(
+        loadSettings: () async => const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account-id',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+        network: () => network,
+        networkChanges: events.stream,
+        guard: MemoryGuard(),
+        authorization: auth,
+        execute: (_, __, ___, ____) async => fail('unexpected execution'),
+      );
+      final running = runner.run('pair', cancelled: () => false);
+      await source.entered.future;
+      network = NetworkKind.mobile;
+      events.add(network);
+      network = NetworkKind.wifi;
+      events.add(network);
+      source.resume.complete();
+      expect(await running, BackgroundRunStatus.interrupted);
+      expect(requests, 0);
+      expect(grant.closed, isTrue);
+    },
+  );
+
+  test(
+    'a transient forbidden network during discovery prevents sending the token',
+    () async {
+      final events = StreamController<NetworkKind>.broadcast(sync: true);
+      addTearDown(events.close);
+      var network = NetworkKind.wifi;
+      final grant = TestGrant('test-token');
+      var requests = 0;
+      final auth = BackgroundGoogleAuthorization(
+        source: TestSource(grant),
+        networkPermitted: () => true,
+        client: MockClient((_) async {
+          requests++;
+          network = NetworkKind.mobile;
+          events.add(network);
+          network = NetworkKind.wifi;
+          events.add(network);
+          return http.Response(jsonEncode(discovery), 200);
+        }),
+      );
+      final runner = BackgroundSyncRunner(
+        loadSettings: () async => const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account-id',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+        network: () => network,
+        networkChanges: events.stream,
+        guard: MemoryGuard(),
+        authorization: auth,
+        execute: (_, __, ___, ____) async => fail('unexpected execution'),
+      );
+      expect(
+        await runner.run('pair', cancelled: () => false),
+        BackgroundRunStatus.interrupted,
+      );
+      expect(requests, 1);
+      expect(grant.closed, isTrue);
+    },
+  );
+
+  test('network change aborts an in-flight identity request', () async {
+    final events = StreamController<NetworkKind>.broadcast(sync: true);
+    final gate = NetworkGate(events.stream);
+    final inner = BlockingIdentityClient();
+    final client = PolicyHttpClient(inner, gate, NetworkPolicy.wifiOnly, null);
+    final grant = TestGrant('test-token');
+    events.add(NetworkKind.wifi);
+    try {
+      final auth = BackgroundGoogleAuthorization(
+        source: TestSource(grant),
+        client: client,
+        networkPermitted: () => gate.allows(NetworkPolicy.wifiOnly, null),
+      );
+      final runner = BackgroundSyncRunner(
+        loadSettings: () async => const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account-id',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+        network: () => gate.current,
+        networkChanges: gate.changes,
+        guard: MemoryGuard(),
+        authorization: auth,
+        execute: (_, __, ___, ____) async => fail('unexpected execution'),
+      );
+      final running = runner.run('pair', cancelled: () => false);
+      await inner.started.future.timeout(const Duration(seconds: 2));
+      events.add(NetworkKind.mobile);
+      events.add(NetworkKind.wifi);
+      expect(
+        await running.timeout(const Duration(seconds: 2)),
+        BackgroundRunStatus.interrupted,
+      );
+      await inner.aborted.future.timeout(const Duration(seconds: 2));
+      expect(grant.closed, isTrue);
+    } finally {
+      client.close();
+      await gate.dispose();
+      await events.close();
+    }
   });
 
   test('runner executes only for the verified Google account', () async {

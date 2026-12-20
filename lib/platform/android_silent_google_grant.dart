@@ -15,14 +15,18 @@ class AndroidSilentGoogleGrantSource implements SilentGoogleGrantSource {
   final MethodChannel _channel;
 
   @override
-  Future<SilentGoogleGrant?> tryAcquire(String expectedAccountId) async {
+  Future<SilentGoogleGrant?> tryAcquire(
+    String expectedAccountId, {
+    required bool Function() permitted,
+  }) async {
     try {
+      if (!permitted()) return null;
       final email = await directory.find(expectedAccountId);
-      if (email == null) return null;
+      if (email == null || !permitted()) return null;
       final token = await _channel.invokeMethod<String>('acquire', {
         'email': email,
       });
-      if (token == null || token.isEmpty) return null;
+      if (token == null || token.isEmpty || !permitted()) return null;
       return _AndroidSilentGrant(token, _channel);
     } catch (_) {
       return null;
