@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.plugins.add(SilentGoogleAuthorizationPlugin())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/display")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setAwake") {

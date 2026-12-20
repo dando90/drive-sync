@@ -43,3 +43,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Same Android-only Google Identity version as google_sign_in_android.
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
+}

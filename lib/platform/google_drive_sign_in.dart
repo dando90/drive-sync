@@ -1,9 +1,14 @@
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../ports/drive_auth.dart';
+import 'google_account_directory.dart';
+import 'platform_secret_vault.dart';
 
 /// Interactive sign-in; it must be started from a user gesture.
 class DriveSignIn implements DriveAuth {
+  DriveSignIn({GoogleAccountDirectory? directory})
+    : _directory = directory ?? GoogleAccountDirectory(PlatformSecretVault());
+  final GoogleAccountDirectory _directory;
   static const scopes = ['https://www.googleapis.com/auth/drive'];
   static bool _initialized = false;
   static GoogleSignInAccount? _account;
@@ -25,6 +30,11 @@ class DriveSignIn implements DriveAuth {
         await GoogleSignIn.instance.authenticate();
     await account.authorizationClient.authorizationForScopes(scopes) ??
         await account.authorizationClient.authorizeScopes(scopes);
+    try {
+      await _directory.remember(account.id, account.email);
+    } catch (_) {
+      // Foreground sign-in can continue; background access will fail closed.
+    }
     _account = account;
     return account.email;
   }
