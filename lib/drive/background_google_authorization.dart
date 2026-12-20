@@ -11,6 +11,9 @@ import '../sync/background_sync_runner.dart';
 abstract interface class SilentGoogleGrant {
   bool get valid;
   Future<String?> accessToken();
+
+  /// Invalidate a rejected token, without revoking account consent.
+  Future<void> invalidate();
   Future<void> close();
 }
 
@@ -21,6 +24,7 @@ abstract interface class SilentGoogleGrantSource {
 abstract interface class BackgroundDriveAccountLease
     implements BackgroundAccountLease {
   Future<Map<String, String>> headers();
+  Future<void> invalidate();
 }
 
 /// Adapts the verified lease to existing Drive transfers without enabling an
@@ -69,6 +73,10 @@ class BackgroundGoogleAuthorization implements BackgroundAuthorization {
     final request = http.Request('GET', uri)..followRedirects = false;
     if (bearer != null) request.headers['Authorization'] = 'Bearer $bearer';
     final response = await client.send(request);
+    if (bearer != null && networkPermitted() && response.statusCode == 401) {
+      await response.stream.listen(null).cancel();
+      throw const _RejectedGoogleToken();
+    }
     if (!networkPermitted() || response.statusCode != 200) {
       await response.stream.listen(null).cancel();
       throw StateError('Verifica account non disponibile');
@@ -130,12 +138,23 @@ class BackgroundGoogleAuthorization implements BackgroundAuthorization {
       }
       retained = true;
       return _GoogleAccountLease(expectedAccountId, grant, token);
-    } catch (_) {
+    } catch (error) {
+      if (error is _RejectedGoogleToken && grant != null) {
+        try {
+          await grant.invalidate();
+        } catch (_) {
+          // Failure to clear a provider cache never authorizes reuse here.
+        }
+      }
       return null;
     } finally {
       if (!retained) await grant?.close();
     }
   }
+}
+
+class _RejectedGoogleToken implements Exception {
+  const _RejectedGoogleToken();
 }
 
 class _GoogleAccountLease implements BackgroundDriveAccountLease {
@@ -157,9 +176,45 @@ class _GoogleAccountLease implements BackgroundDriveAccountLease {
   }
 
   @override
+  Future<void> invalidate() async {
+    if (_token == null) return;
+    _token = null;
+    try {
+      await _grant.invalidate();
+    } finally {
+      await _grant.close();
+    }
+  }
+
+  @override
   Future<void> close() async {
     if (_token == null) return;
     _token = null;
     await _grant.close();
   }
+}
+
+/// A 401 invalidates the account but is returned unchanged. In particular,
+/// no request is replayed: a mutating operation must reconcile its own state.
+class BackgroundDriveCredentialClient extends http.BaseClient {
+  BackgroundDriveCredentialClient(this._inner, this._lease);
+  final http.Client _inner;
+  final BackgroundDriveAccountLease _lease;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (!_lease.valid) throw StateError('Autorizzazione scaduta');
+    final response = await _inner.send(request);
+    if (response.statusCode == 401) {
+      try {
+        await _lease.invalidate();
+      } catch (_) {
+        // The lease is already invalid even if clearing the cache failed.
+      }
+    }
+    return response;
+  }
+
+  @override
+  void close() => _inner.close();
 }

@@ -107,4 +107,29 @@ void main() {
     );
     expect(await source.tryAcquire('account-id'), isNull);
   });
+
+  test(
+    'a rejected token is cleared once and the local grant is invalidated',
+    () async {
+      final directory = GoogleAccountDirectory(MemoryVault());
+      await directory.remember('account-id', 'user@example.com');
+      var clears = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'acquire') return 'test-token';
+        expect(call.method, 'clear');
+        expect(call.arguments['token'], 'test-token');
+        clears++;
+        throw PlatformException(code: 'unavailable');
+      });
+      final grant = (await AndroidSilentGoogleGrantSource(
+        directory: directory,
+        channel: channel,
+      ).tryAcquire('account-id'))!;
+      await grant.invalidate();
+      await grant.invalidate();
+      expect(clears, 1);
+      expect(grant.valid, isFalse);
+      expect(await grant.accessToken(), isNull);
+    },
+  );
 }

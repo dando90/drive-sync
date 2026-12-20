@@ -23,7 +23,7 @@ class AndroidSilentGoogleGrantSource implements SilentGoogleGrantSource {
         'email': email,
       });
       if (token == null || token.isEmpty) return null;
-      return _AndroidSilentGrant(token);
+      return _AndroidSilentGrant(token, _channel);
     } catch (_) {
       return null;
     }
@@ -31,12 +31,25 @@ class AndroidSilentGoogleGrantSource implements SilentGoogleGrantSource {
 }
 
 class _AndroidSilentGrant implements SilentGoogleGrant {
-  _AndroidSilentGrant(this._token);
+  _AndroidSilentGrant(this._token, this._channel);
   String? _token;
+  final MethodChannel _channel;
   @override
   bool get valid => _token != null;
   @override
   Future<String?> accessToken() async => _token;
+  @override
+  Future<void> invalidate() async {
+    final token = _token;
+    _token = null;
+    if (token == null) return;
+    try {
+      await _channel.invokeMethod<void>('clear', {'token': token});
+    } catch (_) {
+      // The local lease remains invalid if Play Services cannot clear cache.
+    }
+  }
+
   @override
   Future<void> close() async => _token = null;
 }

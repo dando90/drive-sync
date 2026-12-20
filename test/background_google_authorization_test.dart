@@ -29,10 +29,13 @@ class TestGrant implements SilentGoogleGrant {
   TestGrant(this.token);
   final String? token;
   bool closed = false;
+  bool invalidated = false;
   @override
-  bool get valid => !closed;
+  bool get valid => !closed && !invalidated;
   @override
   Future<String?> accessToken() async => token;
+  @override
+  Future<void> invalidate() async => invalidated = true;
   @override
   Future<void> close() async => closed = true;
 }
@@ -186,6 +189,88 @@ void main() {
     },
   );
 
+  test('a 401 from identity validation invalidates the grant', () async {
+    final grant = TestGrant('test-token');
+    final auth = BackgroundGoogleAuthorization(
+      source: TestSource(grant),
+      networkPermitted: () => true,
+      client: MockClient(
+        (request) async => request.url.host == 'accounts.google.com'
+            ? http.Response(jsonEncode(discovery), 200)
+            : http.Response('', 401),
+      ),
+    );
+    expect(await auth.tryAcquire('account-id'), isNull);
+    expect(grant.invalidated, isTrue);
+    expect(grant.closed, isTrue);
+  });
+
+  test(
+    'a Drive 401 invalidates the lease without replaying the request',
+    () async {
+      final grant = TestGrant('test-token');
+      final auth = BackgroundGoogleAuthorization(
+        source: TestSource(grant),
+        networkPermitted: () => true,
+        client: MockClient(
+          (request) async => request.url.host == 'accounts.google.com'
+              ? http.Response(jsonEncode(discovery), 200)
+              : http.Response('{"sub":"account-id"}', 200),
+        ),
+      );
+      final lease = (await auth.tryAcquire('account-id'))!;
+      var requests = 0;
+      final client = BackgroundDriveCredentialClient(
+        MockClient((_) async {
+          requests++;
+          return http.Response('denied', 401);
+        }),
+        lease,
+      );
+      final response = await client.post(
+        Uri.https('www.googleapis.com', '/upload'),
+      );
+      expect(response.statusCode, 401);
+      expect(requests, 1);
+      expect(lease.valid, isFalse);
+      expect(grant.invalidated, isTrue);
+      expect(grant.closed, isTrue);
+      await expectLater(lease.headers(), throwsStateError);
+      await expectLater(
+        client.post(Uri.https('www.googleapis.com', '/again')),
+        throwsStateError,
+      );
+      expect(requests, 1);
+      client.close();
+    },
+  );
+
+  test('a Drive 403 does not invalidate the token', () async {
+    final grant = TestGrant('test-token');
+    final auth = BackgroundGoogleAuthorization(
+      source: TestSource(grant),
+      networkPermitted: () => true,
+      client: MockClient(
+        (request) async => request.url.host == 'accounts.google.com'
+            ? http.Response(jsonEncode(discovery), 200)
+            : http.Response('{"sub":"account-id"}', 200),
+      ),
+    );
+    final lease = (await auth.tryAcquire('account-id'))!;
+    final client = BackgroundDriveCredentialClient(
+      MockClient((_) async => http.Response('', 403)),
+      lease,
+    );
+    expect(
+      (await client.get(Uri.https('www.googleapis.com', '/drive'))).statusCode,
+      403,
+    );
+    expect(lease.valid, isTrue);
+    expect(grant.invalidated, isFalse);
+    await lease.close();
+    client.close();
+  });
+
   test('runner executes only for the verified Google account', () async {
     final events = StreamController<NetworkKind>.broadcast(sync: true);
     addTearDown(events.close);
@@ -231,27 +316,31 @@ void main() {
           expect(await driveAuth.headers(), {
             'Authorization': 'Bearer test-token',
           });
+          final driveClient = BackgroundDriveCredentialClient(
+            remote.client,
+            driveAuth.lease,
+          );
           final upload = NewFileUpload(
             guard: guard,
             history: history,
             intents: MemoryUploadIntents(),
             lookup: DriveLookup(
-              client: remote.client,
+              client: driveClient,
               headers: driveAuth.headers,
               networkPermitted: allowed,
             ),
             ids: DriveIdReservations(
-              client: remote.client,
+              client: driveClient,
               headers: driveAuth.headers,
               vault: vault,
             ),
             uploader: ResumableDriveUpload(
-              client: remote.client,
+              client: driveClient,
               headers: driveAuth.headers,
               sessions: SecureUploadSessions(vault: vault),
             ),
             checksum: DriveChecksumResolver(
-              client: remote.client,
+              client: driveClient,
               headers: driveAuth.headers,
             ),
           );
@@ -266,6 +355,7 @@ void main() {
             verifyLocal: () async => version,
             networkPermitted: allowed,
           );
+          driveClient.close();
           executed = true;
         },
       );
@@ -280,5 +370,219 @@ void main() {
       expect(history.values.containsKey('file.txt'), subject == 'account-id');
       expect(grant.closed, isTrue);
     }
+  });
+
+  test(
+    'runner interrupts an upload on 401 without writing history or retrying',
+    () async {
+      final events = StreamController<NetworkKind>.broadcast(sync: true);
+      addTearDown(events.close);
+      final grant = TestGrant('test-token');
+      final history = MemoryHistory();
+      final vault = MemoryVault();
+      final guard = MemoryGuard();
+      var requests = 0;
+      final authorization = BackgroundGoogleAuthorization(
+        source: TestSource(grant),
+        networkPermitted: () => true,
+        client: MockClient(
+          (request) async => request.url.host == 'accounts.google.com'
+              ? http.Response(jsonEncode(discovery), 200)
+              : http.Response('{"sub":"account-id"}', 200),
+        ),
+      );
+      final runner = BackgroundSyncRunner(
+        loadSettings: () async => const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account-id',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+        network: () => NetworkKind.wifi,
+        networkChanges: events.stream,
+        guard: guard,
+        authorization: authorization,
+        execute: (_, account, allowed, operationGuard) async {
+          final driveAuth = BackgroundDriveAuth(
+            account as BackgroundDriveAccountLease,
+          );
+          final client = BackgroundDriveCredentialClient(
+            MockClient((_) async {
+              requests++;
+              return http.Response('', 401);
+            }),
+            driveAuth.lease,
+          );
+          try {
+            final upload = NewFileUpload(
+              guard: operationGuard,
+              history: history,
+              intents: MemoryUploadIntents(),
+              lookup: DriveLookup(
+                client: client,
+                headers: driveAuth.headers,
+                networkPermitted: allowed,
+              ),
+              ids: DriveIdReservations(
+                client: client,
+                headers: driveAuth.headers,
+                vault: vault,
+              ),
+              uploader: ResumableDriveUpload(
+                client: client,
+                headers: driveAuth.headers,
+                sessions: SecureUploadSessions(vault: vault),
+              ),
+              checksum: DriveChecksumResolver(
+                client: client,
+                headers: driveAuth.headers,
+              ),
+            );
+            await upload.run(
+              pairId: 'pair',
+              expectedAccountId: 'account-id',
+              currentAccountId: () => driveAuth.accountId,
+              parentId: 'parent',
+              relativePath: 'file.txt',
+              expectedLocal: version,
+              source: Source(),
+              verifyLocal: () async => version,
+              networkPermitted: allowed,
+            );
+          } finally {
+            client.close();
+          }
+        },
+      );
+      expect(
+        await runner.run('pair', cancelled: () => false),
+        BackgroundRunStatus.interrupted,
+      );
+      expect(requests, 1);
+      expect(history.values, isEmpty);
+      expect(grant.invalidated, isTrue);
+      expect(guard.held, isFalse);
+    },
+  );
+
+  test('a 401 after an ambiguous upload keeps the recovery intent', () async {
+    final events = StreamController<NetworkKind>.broadcast(sync: true);
+    addTearDown(events.close);
+    final grant = TestGrant('test-token');
+    final history = MemoryHistory();
+    final vault = MemoryVault();
+    final intents = MemoryUploadIntents();
+    final remote = Remote();
+    final guard = MemoryGuard();
+    var uploadResponses = 0;
+    final auth = BackgroundGoogleAuthorization(
+      source: TestSource(grant),
+      networkPermitted: () => true,
+      client: MockClient(
+        (request) async => request.url.host == 'accounts.google.com'
+            ? http.Response(jsonEncode(discovery), 200)
+            : http.Response('{"sub":"account-id"}', 200),
+      ),
+    );
+    final runner = BackgroundSyncRunner(
+      loadSettings: () async => const SyncSettings(
+        defaultNetwork: NetworkPolicy.wifiOnly,
+        pairs: [
+          FolderPair(
+            id: 'pair',
+            localTreeUri: 'local',
+            driveFolderId: 'drive',
+            driveAccountId: 'account-id',
+            direction: SyncDirection.bidirectional,
+          ),
+        ],
+      ),
+      network: () => NetworkKind.wifi,
+      networkChanges: events.stream,
+      guard: guard,
+      authorization: auth,
+      execute: (_, account, allowed, operationGuard) async {
+        final driveAuth = BackgroundDriveAuth(
+          account as BackgroundDriveAccountLease,
+        );
+        final client = BackgroundDriveCredentialClient(
+          MockClient((request) async {
+            final copy = http.Request(request.method, request.url)
+              ..headers.addAll(request.headers)
+              ..bodyBytes = request.bodyBytes;
+            final response = await remote.client.send(copy);
+            final bytes = await response.stream.toBytes();
+            if (request.url.path == '/upload/session' &&
+                request.method == 'PUT') {
+              uploadResponses++;
+              return http.Response('', 401);
+            }
+            return http.Response.bytes(
+              bytes,
+              response.statusCode,
+              headers: response.headers,
+            );
+          }),
+          driveAuth.lease,
+        );
+        try {
+          final upload = NewFileUpload(
+            guard: operationGuard,
+            history: history,
+            intents: intents,
+            lookup: DriveLookup(
+              client: client,
+              headers: driveAuth.headers,
+              networkPermitted: allowed,
+            ),
+            ids: DriveIdReservations(
+              client: client,
+              headers: driveAuth.headers,
+              vault: vault,
+            ),
+            uploader: ResumableDriveUpload(
+              client: client,
+              headers: driveAuth.headers,
+              sessions: SecureUploadSessions(vault: vault),
+            ),
+            checksum: DriveChecksumResolver(
+              client: client,
+              headers: driveAuth.headers,
+            ),
+          );
+          await upload.run(
+            pairId: 'pair',
+            expectedAccountId: 'account-id',
+            currentAccountId: () => driveAuth.accountId,
+            parentId: 'parent',
+            relativePath: 'file.txt',
+            expectedLocal: version,
+            source: Source(),
+            verifyLocal: () async => version,
+            networkPermitted: allowed,
+          );
+        } finally {
+          client.close();
+        }
+      },
+    );
+    expect(
+      await runner.run('pair', cancelled: () => false),
+      BackgroundRunStatus.interrupted,
+    );
+    expect(remote.uploaded, isTrue);
+    expect(remote.createRequests, 1);
+    expect(uploadResponses, 1);
+    expect(history.values, isEmpty);
+    expect(await intents.hasPendingUpload('pair', 'file.txt'), isTrue);
+    expect(vault.values, isNotEmpty);
+    expect(grant.invalidated, isTrue);
+    expect(guard.held, isFalse);
   });
 }

@@ -2,6 +2,7 @@ package it.drivesync.drivesync
 
 import android.accounts.Account
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -29,6 +30,18 @@ class SilentGoogleAuthorizationPlugin : FlutterPlugin, MethodChannel.MethodCallH
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "clear") {
+            val token = try { call.argument<String>("token") } catch (_: Exception) { null }
+            if (token.isNullOrEmpty()) { result.success(null); return }
+            try {
+                val request = ClearTokenRequest.builder().setToken(token).build()
+                Identity.getAuthorizationClient(binding.applicationContext).clearToken(request)
+                    .addOnCompleteListener { if (attached) result.success(null) }
+            } catch (_: Exception) {
+                if (attached) result.success(null)
+            }
+            return
+        }
         if (call.method != "acquire") {
             result.notImplemented()
             return
