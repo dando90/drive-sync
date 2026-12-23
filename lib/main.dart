@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'config/settings_repository.dart';
 import 'config/manual_run_repository.dart';
+import 'config/background_run_repository.dart';
 import 'config/sync_settings.dart';
 import 'config/folder_labels.dart';
 import 'drive/drive_browser_page.dart';
@@ -14,6 +15,7 @@ import 'platform/android_background_worker.dart';
 import 'sync/sync_planner.dart';
 import 'sync/sync_preview_page.dart';
 import 'sync/run_guard.dart';
+import 'sync/background_sync_runner.dart';
 
 void main() => runApp(const DriveSyncApp());
 
@@ -48,6 +50,36 @@ String directionLabel(SyncDirection direction) => switch (direction) {
   SyncDirection.localToCloud => 'Dal telefono a Drive',
   SyncDirection.cloudToLocal => 'Da Drive al telefono',
 };
+
+String backgroundRunLabel(BackgroundRunSummary summary) {
+  final status = summary.status;
+  if (status == null) {
+    return 'Ultimo controllo in background: esito non ancora disponibile.';
+  }
+  final time = summary.finishedAt!.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final label = switch (status) {
+    BackgroundRunStatus.completed =>
+      'Ultimo controllo in background: nuovi caricamenti completati.',
+    BackgroundRunStatus.incomplete =>
+      'Ultimo controllo in background: restano operazioni da eseguire.',
+    BackgroundRunStatus.pairMissing =>
+      'Ultimo controllo in background: coppia non disponibile.',
+    BackgroundRunStatus.networkDenied =>
+      'Ultimo controllo in background: rete non consentita o non disponibile.',
+    BackgroundRunStatus.authorizationRequired =>
+      'Ultimo controllo in background: serve accedere di nuovo a Google.',
+    BackgroundRunStatus.busy =>
+      'Ultimo controllo in background: altra operazione in corso.',
+    BackgroundRunStatus.configurationChanged =>
+      'Ultimo controllo in background: configurazione cambiata.',
+    BackgroundRunStatus.interrupted =>
+      'Ultimo controllo in background: interrotto.',
+    BackgroundRunStatus.failed =>
+      'Ultimo controllo in background: non riuscito.',
+  };
+  return '$label ${two(time.day)}/${two(time.month)}/${time.year} ${two(time.hour)}:${two(time.minute)}';
+}
 
 String manualRunLabel(ManualRunSummary summary) {
   final time = (summary.finishedAt ?? summary.startedAt).toLocal();
@@ -90,9 +122,12 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage>
+    with WidgetsBindingObserver {
   final _repository = SettingsRepository();
   final _manualRuns = ManualRunRepository();
+  final _backgroundRuns = BackgroundRunRepository();
+  final _backgroundFutures = <String, Future<BackgroundRunSummary?>>{};
   final _runFutures = <String, Future<ManualRunSummary?>>{};
   late final StreamSubscription<String> _runSubscription;
   SyncSettings? _settings;
@@ -101,6 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _runSubscription = ManualRunRepository.changes.listen((pairId) {
       if (mounted &&
           (_settings?.pairs.any((pair) => pair.id == pairId) ?? false)) {
@@ -114,8 +150,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _runSubscription.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(_backgroundFutures.clear);
+    }
   }
 
   Future<void> _load() async {
@@ -154,6 +198,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _error = null;
           final ids = settings.pairs.map((pair) => pair.id).toSet();
           _runFutures.removeWhere((id, _) => !ids.contains(id));
+          _backgroundFutures.removeWhere((id, _) => !ids.contains(id));
         });
       }
     } catch (error) {
@@ -187,6 +232,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _deleteRunStatus(String pairId) async {
     try {
       await _manualRuns.delete(pairId);
+      await _backgroundRuns.delete(pairId);
     } catch (_) {
       if (mounted) {
         setState(
@@ -314,6 +360,23 @@ class _SettingsPageState extends State<SettingsPage> {
                               return summary == null
                                   ? const SizedBox.shrink()
                                   : Text(manualRunLabel(summary));
+                            },
+                          ),
+                          FutureBuilder<BackgroundRunSummary?>(
+                            future: _backgroundFutures.putIfAbsent(
+                              pair.id,
+                              () => _backgroundRuns.load(pair.id),
+                            ),
+                            builder: (context, snapshot) {
+                              if (snapshot.hasError) {
+                                return const Text(
+                                  'Esito controllo in background non disponibile.',
+                                );
+                              }
+                              final summary = snapshot.data;
+                              return summary == null
+                                  ? const SizedBox.shrink()
+                                  : Text(backgroundRunLabel(summary));
                             },
                           ),
                         ],

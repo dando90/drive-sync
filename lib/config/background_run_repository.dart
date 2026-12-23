@@ -1,0 +1,87 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../sync/background_sync_runner.dart';
+
+/// Display-only status, not a transfer journal or a synchronization baseline.
+/// A null status means the process may have stopped before reporting an outcome.
+class BackgroundRunSummary {
+  const BackgroundRunSummary({
+    required this.startedAt,
+    this.finishedAt,
+    this.status,
+  });
+  final DateTime startedAt;
+  final DateTime? finishedAt;
+  final BackgroundRunStatus? status;
+
+  Map<String, Object?> toJson() {
+    if ((finishedAt == null) != (status == null)) {
+      throw const FormatException('Esito non valido');
+    }
+    return {
+      'version': 1,
+      'started': startedAt.toUtc().millisecondsSinceEpoch,
+      'finished': finishedAt?.toUtc().millisecondsSinceEpoch,
+      'status': status?.name,
+    };
+  }
+
+  factory BackgroundRunSummary.fromJson(Map<String, dynamic> data) {
+    if (data['version'] != 1 ||
+        data['started'] is! int ||
+        (data['finished'] != null && data['finished'] is! int) ||
+        (data['status'] != null && data['status'] is! String)) {
+      throw const FormatException('Esito non valido');
+    }
+    try {
+      final result = BackgroundRunSummary(
+        startedAt: DateTime.fromMillisecondsSinceEpoch(
+          data['started'] as int,
+          isUtc: true,
+        ),
+        finishedAt: data['finished'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(
+                data['finished'] as int,
+                isUtc: true,
+              ),
+        status: data['status'] == null
+            ? null
+            : BackgroundRunStatus.values.byName(data['status'] as String),
+      );
+      result.toJson();
+      return result;
+    } on ArgumentError {
+      throw const FormatException('Esito non valido');
+    }
+  }
+}
+
+class BackgroundRunRepository {
+  BackgroundRunRepository({SharedPreferencesAsync? preferences})
+    : _preferences = preferences ?? SharedPreferencesAsync();
+  final SharedPreferencesAsync _preferences;
+
+  String _key(String pairId) {
+    if (pairId.isEmpty) throw const FormatException('ID coppia vuoto');
+    return 'drivesync.background-run.v1.${sha256.convert(utf8.encode(pairId))}';
+  }
+
+  Future<BackgroundRunSummary?> load(String pairId) async {
+    final raw = await _preferences.getString(_key(pairId));
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Esito non valido');
+    }
+    return BackgroundRunSummary.fromJson(decoded);
+  }
+
+  Future<void> save(String pairId, BackgroundRunSummary summary) =>
+      _preferences.setString(_key(pairId), jsonEncode(summary.toJson()));
+
+  Future<void> delete(String pairId) => _preferences.remove(_key(pairId));
+}

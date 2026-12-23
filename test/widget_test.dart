@@ -1,8 +1,10 @@
 import 'package:drivesync/main.dart';
 import 'package:drivesync/config/settings_repository.dart';
 import 'package:drivesync/config/manual_run_repository.dart';
+import 'package:drivesync/config/background_run_repository.dart';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/background_sync_runner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -15,6 +17,54 @@ void main() {
         InMemorySharedPreferencesAsync.empty(),
   );
   tearDown(() => SharedPreferencesAsyncPlatform.instance = null);
+
+  testWidgets(
+    'refreshes background outcome on resume and removes it with the pair',
+    (tester) async {
+      await SettingsRepository().save(
+        const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'content://tree/local',
+              driveFolderId: 'drive',
+              direction: SyncDirection.bidirectional,
+            ),
+          ],
+        ),
+      );
+      final runs = BackgroundRunRepository();
+      await runs.save(
+        'pair',
+        BackgroundRunSummary(startedAt: DateTime.utc(2025)),
+      );
+      await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('esito non ancora disponibile'),
+        findsOneWidget,
+      );
+      await runs.save(
+        'pair',
+        BackgroundRunSummary(
+          startedAt: DateTime.utc(2025),
+          finishedAt: DateTime.utc(2025),
+          status: BackgroundRunStatus.incomplete,
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('restano operazioni da eseguire'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Rimuovi coppia'));
+      await tester.pumpAndSettle();
+      expect(await runs.load('pair'), isNull);
+    },
+  );
 
   test(
     'unfinished operation shows its last saved count without claiming success',

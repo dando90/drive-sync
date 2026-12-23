@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/settings_repository.dart';
+import '../config/background_run_repository.dart';
 import '../drive/background_drive_job.dart';
 import '../sync/background_sync_runner.dart';
 import '../sync/network_gate.dart';
@@ -23,7 +24,7 @@ class AndroidBackgroundWorker {
     Future<BackgroundRunStatus> Function(String, Future<void>)? run,
   }) : _channel =
            channel ?? const MethodChannel('it.drivesync/background_worker'),
-       _run = run ?? _runOnAndroid;
+       _run = run ?? _runRecorded;
 
   final MethodChannel _channel;
   final Future<BackgroundRunStatus> Function(String, Future<void>) _run;
@@ -57,6 +58,38 @@ class AndroidBackgroundWorker {
       if (!stop.isCompleted) stop.complete();
       if (identical(_stop, stop)) _stop = null;
     }
+  }
+
+  static Future<BackgroundRunStatus> _runRecorded(
+    String pairId,
+    Future<void> stop,
+  ) async {
+    final repository = BackgroundRunRepository();
+    final started = DateTime.now().toUtc();
+    try {
+      await repository.save(pairId, BackgroundRunSummary(startedAt: started));
+    } catch (_) {
+      // Display-only state must never change synchronization decisions.
+    }
+    BackgroundRunStatus result;
+    try {
+      result = await _runOnAndroid(pairId, stop);
+    } catch (_) {
+      result = BackgroundRunStatus.failed;
+    }
+    try {
+      await repository.save(
+        pairId,
+        BackgroundRunSummary(
+          startedAt: started,
+          finishedAt: DateTime.now().toUtc(),
+          status: result,
+        ),
+      );
+    } catch (_) {
+      // The record may remain uncertain after an interruption.
+    }
+    return result;
   }
 
   static Future<BackgroundRunStatus> _runOnAndroid(
