@@ -10,11 +10,19 @@ import 'config/folder_labels.dart';
 import 'drive/drive_browser_page.dart';
 import 'drive/drive_folder_browser.dart';
 import 'platform/platform_services.dart';
+import 'platform/android_background_worker.dart';
 import 'sync/sync_planner.dart';
 import 'sync/sync_preview_page.dart';
 import 'sync/run_guard.dart';
 
 void main() => runApp(const DriveSyncApp());
+
+/// Started only by an explicitly configured Android background engine.
+@pragma('vm:entry-point')
+void drivesyncWorkerMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  AndroidBackgroundWorker().register();
+}
 
 class DriveSyncApp extends StatelessWidget {
   const DriveSyncApp({super.key, this.runGuard});
