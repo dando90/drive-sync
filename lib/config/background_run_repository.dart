@@ -12,20 +12,33 @@ class BackgroundRunSummary {
     required this.startedAt,
     this.finishedAt,
     this.status,
+    this.completedUploads,
+    this.totalUploads,
   });
   final DateTime startedAt;
   final DateTime? finishedAt;
   final BackgroundRunStatus? status;
+  final int? completedUploads;
+  final int? totalUploads;
 
   Map<String, Object?> toJson() {
     if ((finishedAt == null) != (status == null)) {
       throw const FormatException('Esito non valido');
+    }
+    if ((completedUploads == null) != (totalUploads == null) ||
+        (completedUploads != null &&
+            (completedUploads! < 0 ||
+                totalUploads! < 0 ||
+                completedUploads! > totalUploads!))) {
+      throw const FormatException('Avanzamento non valido');
     }
     return {
       'version': 1,
       'started': startedAt.toUtc().millisecondsSinceEpoch,
       'finished': finishedAt?.toUtc().millisecondsSinceEpoch,
       'status': status?.name,
+      'completedUploads': completedUploads,
+      'totalUploads': totalUploads,
     };
   }
 
@@ -33,7 +46,10 @@ class BackgroundRunSummary {
     if (data['version'] != 1 ||
         data['started'] is! int ||
         (data['finished'] != null && data['finished'] is! int) ||
-        (data['status'] != null && data['status'] is! String)) {
+        (data['status'] != null && data['status'] is! String) ||
+        (data['completedUploads'] != null &&
+            data['completedUploads'] is! int) ||
+        (data['totalUploads'] != null && data['totalUploads'] is! int)) {
       throw const FormatException('Esito non valido');
     }
     try {
@@ -51,6 +67,8 @@ class BackgroundRunSummary {
         status: data['status'] == null
             ? null
             : BackgroundRunStatus.values.byName(data['status'] as String),
+        completedUploads: data['completedUploads'] as int?,
+        totalUploads: data['totalUploads'] as int?,
       );
       result.toJson();
       return result;

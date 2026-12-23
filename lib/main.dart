@@ -53,8 +53,11 @@ String directionLabel(SyncDirection direction) => switch (direction) {
 
 String backgroundRunLabel(BackgroundRunSummary summary) {
   final status = summary.status;
+  final count = summary.totalUploads != null && summary.totalUploads! > 0
+      ? ' Ultimo conteggio salvato: ${summary.completedUploads}/${summary.totalUploads} file caricati.'
+      : '';
   if (status == null) {
-    return 'Ultimo controllo in background: esito non ancora disponibile.';
+    return 'Ultimo controllo in background: esito non ancora disponibile.$count';
   }
   final time = summary.finishedAt!.toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
@@ -78,7 +81,7 @@ String backgroundRunLabel(BackgroundRunSummary summary) {
     BackgroundRunStatus.failed =>
       'Ultimo controllo in background: non riuscito.',
   };
-  return '$label ${two(time.day)}/${two(time.month)}/${time.year} ${two(time.hour)}:${two(time.minute)}';
+  return '$label$count ${two(time.day)}/${two(time.month)}/${time.year} ${two(time.hour)}:${two(time.minute)}';
 }
 
 String manualRunLabel(ManualRunSummary summary) {

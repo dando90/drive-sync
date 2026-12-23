@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/settings_repository.dart';
 import '../config/background_run_repository.dart';
+import '../config/background_run_recorder.dart';
 import '../drive/background_drive_job.dart';
 import '../sync/background_sync_runner.dart';
 import '../sync/network_gate.dart';
@@ -65,36 +66,25 @@ class AndroidBackgroundWorker {
     Future<void> stop,
   ) async {
     final repository = BackgroundRunRepository();
-    final started = DateTime.now().toUtc();
-    try {
-      await repository.save(pairId, BackgroundRunSummary(startedAt: started));
-    } catch (_) {
-      // Display-only state must never change synchronization decisions.
-    }
+    final recorder = BackgroundRunRecorder(
+      startedAt: DateTime.now().toUtc(),
+      save: (summary) => repository.save(pairId, summary),
+    );
+    await recorder.start();
     BackgroundRunStatus result;
     try {
-      result = await _runOnAndroid(pairId, stop);
+      result = await _runOnAndroid(pairId, stop, recorder.progress);
     } catch (_) {
       result = BackgroundRunStatus.failed;
     }
-    try {
-      await repository.save(
-        pairId,
-        BackgroundRunSummary(
-          startedAt: started,
-          finishedAt: DateTime.now().toUtc(),
-          status: result,
-        ),
-      );
-    } catch (_) {
-      // The record may remain uncertain after an interruption.
-    }
+    await recorder.finish(result);
     return result;
   }
 
   static Future<BackgroundRunStatus> _runOnAndroid(
     String pairId,
     Future<void> stop,
+    void Function(int completed, int total) onProgress,
   ) async {
     var stopped = false;
     stop.then((_) => stopped = true);
@@ -127,6 +117,7 @@ class AndroidBackgroundWorker {
         pairId,
         cancelled: () => stopped,
         cancellationSignal: stop,
+        onProgress: onProgress,
       );
     } finally {
       await gate.dispose();

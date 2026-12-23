@@ -81,10 +81,16 @@ void main() {
   );
 
   test('reports completion when the new upload is the only work', () async {
-    final result = await service.run(pair: pair, permitted: () => true);
+    final events = <(int, int)>[];
+    final result = await service.run(
+      pair: pair,
+      permitted: () => true,
+      onProgress: (completed, total) => events.add((completed, total)),
+    );
     expect(result.uploaded, 1);
     expect(result.remaining, 0);
     expect(result.cleanupPending, isFalse);
+    expect(events, [(0, 1), (1, 1)]);
   });
 
   test('pending local recovery prevents scanning and transfers', () async {

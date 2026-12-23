@@ -50,6 +50,7 @@ class BackgroundNewUploads {
   Future<BackgroundNewUploadsResult> run({
     required FolderPair pair,
     required bool Function() permitted,
+    void Function(int completed, int total)? onProgress,
   }) async {
     final recovery = history;
     if (recovery is! DownloadRecoveryStore ||
@@ -100,12 +101,22 @@ class BackgroundNewUploads {
     );
     var completed = 0;
     var cleanupPending = false;
+    void report() {
+      try {
+        onProgress?.call(completed, uploads.length);
+      } catch (_) {
+        // Progress is informational and never determines transfer safety.
+      }
+    }
+
+    report();
     for (final item in uploads) {
       if (!permitted()) throw StateError('Rete non consentita');
       cleanupPending =
           await upload.upload(pair: pair, item: item, permitted: permitted) ||
           cleanupPending;
       completed++;
+      report();
       // Reconciliation is required before starting another mutation.
       if (cleanupPending) break;
     }

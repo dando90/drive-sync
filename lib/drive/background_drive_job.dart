@@ -38,6 +38,7 @@ class BackgroundDriveJob {
     String pairId, {
     required bool Function() cancelled,
     Future<void>? cancellationSignal,
+    void Function(int completed, int total)? onProgress,
   }) async {
     if (pairId.isEmpty) throw ArgumentError.value(pairId, 'pairId');
     var stopped = false;
@@ -103,7 +104,7 @@ class BackgroundDriveJob {
               openRecoveryHistory: openHistory,
               client: client,
               auth: BackgroundDriveAuth(account),
-            ).run(pair: pair, permitted: permitted);
+            ).run(pair: pair, permitted: permitted, onProgress: onProgress);
           } finally {
             client.close();
             await history?.close();
