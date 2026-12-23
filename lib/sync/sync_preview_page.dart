@@ -10,7 +10,6 @@ import '../config/manual_run_repository.dart';
 import '../drive/drive_checksum_resolver.dart';
 import '../drive/drive_download.dart';
 import '../drive/drive_download_source_verifier.dart';
-import '../drive/drive_inventory.dart';
 import '../drive/drive_initial_baseline.dart';
 import '../drive/drive_id_reservations.dart';
 import '../drive/drive_lookup.dart';
@@ -19,6 +18,7 @@ import '../drive/drive_folder_path.dart';
 import '../drive/drive_folder_creator.dart';
 import '../drive/new_file_upload.dart';
 import '../drive/new_file_upload_service.dart';
+import '../drive/drive_preview_service.dart';
 import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
@@ -1212,57 +1212,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         widget.pair.networkPolicy,
       );
       _previewClient = client;
-      final inventory = DriveInventory(
-        client: client,
-        headers: _signIn.headers,
-        networkPermitted: previewAllowed,
-      );
-      final resolver = DriveChecksumResolver(
-        client: client,
-        headers: _signIn.headers,
-      );
-      final reservations = DriveIdReservations(
-        client: client,
-        headers: _signIn.headers,
-        vault: _services.vault,
-      );
-      final pathResolver = DriveFolderPath(
-        DriveLookup(
-          client: client,
-          headers: _signIn.headers,
-          networkPermitted: previewAllowed,
-        ),
-      );
-      final preview = SyncPreview(
-        localScan: () => _services.local.scan(widget.pair.localTreeUri),
-        driveScan: () => inventory.scan(widget.pair.driveFolderId),
-        checksum: (file, allowed) =>
-            resolver.resolve(file, networkPermitted: allowed),
+      final result = await DrivePreviewService(
+        local: _services.local,
         history: openedHistory,
-        canResume: (path, local, remote) async {
-          final parts = path.split('/');
-          final parentPath = parts.take(parts.length - 1).join('/');
-          final canonicalParent = await pathResolver.resolve(
-            rootId: widget.pair.driveFolderId,
-            relativePath: parentPath,
-            networkPermitted: previewAllowed,
-          );
-          if (canonicalParent == null) return false;
-          final identity = newUploadIdentity(
-            widget.pair.id,
-            widget.pair.driveAccountId!,
-            canonicalParent,
-            path,
-            local.fingerprint,
-          );
-          return await reservations.findReserved(identity) == remote.id;
-        },
-      );
-      final result = await preview.inspect(
-        pairId: widget.pair.id,
-        direction: widget.pair.direction,
-        networkPermitted: previewAllowed,
-      );
+        vault: _services.vault,
+        client: client,
+        auth: _signIn,
+      ).inspect(pair: widget.pair, permitted: previewAllowed);
       if (!previewAllowed()) throw StateError('Rete o account non consentiti');
       if (mounted) setState(() => _result = result);
     } catch (error) {
