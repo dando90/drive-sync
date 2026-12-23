@@ -177,4 +177,31 @@ void main() {
     expect(remote.createRequests, 0);
     expect(guard.held, isFalse);
   });
+
+  test('worker cancellation aborts an in-flight identity request', () async {
+    final blocking = BlockingIdentityClient();
+    final stop = Completer<void>();
+    job = BackgroundDriveJob(
+      loadSettings: () => load(),
+      gate: gate,
+      guard: guard,
+      grants: source,
+      local: local,
+      openHistory: () async => history,
+      vault: MemoryVault(),
+      clientFactory: () => blocking,
+    );
+    final running = job.run(
+      'pair',
+      cancelled: () => false,
+      cancellationSignal: stop.future,
+    );
+    await blocking.started.future;
+    stop.complete();
+    expect(await running, BackgroundRunStatus.interrupted);
+    await blocking.aborted.future;
+    expect(grant.closed, isTrue);
+    expect(remote.createRequests, 0);
+    expect(guard.held, isFalse);
+  });
 }

@@ -37,8 +37,15 @@ class BackgroundDriveJob {
   Future<BackgroundRunStatus> run(
     String pairId, {
     required bool Function() cancelled,
+    Future<void>? cancellationSignal,
   }) async {
     if (pairId.isEmpty) throw ArgumentError.value(pairId, 'pairId');
+    var stopped = false;
+    cancellationSignal?.then(
+      (_) => stopped = true,
+      onError: (Object _, StackTrace __) => stopped = true,
+    );
+    bool isCancelled() => stopped || cancelled();
     PolicyHttpClient? identityClient;
     try {
       final settings = await loadSettings();
@@ -48,11 +55,17 @@ class BackgroundDriveJob {
         settings.defaultNetwork,
         pairs.single.networkPolicy,
       );
-      if (cancelled()) return BackgroundRunStatus.interrupted;
+      if (isCancelled()) return BackgroundRunStatus.interrupted;
       if (!networkAllowed(policy, gate.current)) {
         return BackgroundRunStatus.networkDenied;
       }
-      identityClient = PolicyHttpClient(clientFactory(), gate, policy, null);
+      identityClient = PolicyHttpClient(
+        clientFactory(),
+        gate,
+        policy,
+        null,
+        abortSignal: cancellationSignal,
+      );
       final authorization = BackgroundGoogleAuthorization(
         source: grants,
         client: identityClient,
@@ -69,7 +82,13 @@ class BackgroundDriveJob {
             throw StateError('Account non verificato');
           }
           final client = BackgroundDriveCredentialClient(
-            PolicyHttpClient(clientFactory(), gate, policy, null),
+            PolicyHttpClient(
+              clientFactory(),
+              gate,
+              policy,
+              null,
+              abortSignal: cancellationSignal,
+            ),
             account,
           );
           HistoryStore? history;
@@ -93,11 +112,11 @@ class BackgroundDriveJob {
       );
       return await runner.run(
         pairId,
-        cancelled: cancelled,
+        cancelled: isCancelled,
         expectedNetworkPolicy: policy,
       );
     } catch (_) {
-      return cancelled()
+      return isCancelled()
           ? BackgroundRunStatus.interrupted
           : BackgroundRunStatus.failed;
     } finally {

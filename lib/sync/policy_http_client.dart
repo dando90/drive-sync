@@ -9,7 +9,18 @@ import 'sync_planner.dart';
 /// support AbortableRequest (the Android IO client does). Network events are
 /// best effort: the OS may report a transition after it has occurred.
 class PolicyHttpClient extends http.BaseClient {
-  PolicyHttpClient(this._inner, this._gate, this._global, this._pair);
+  PolicyHttpClient(
+    this._inner,
+    this._gate,
+    this._global,
+    this._pair, {
+    Future<void>? abortSignal,
+  }) {
+    abortSignal?.then(
+      (_) => _cancel(),
+      onError: (Object _, StackTrace __) => _cancel(),
+    );
+  }
 
   final http.Client _inner;
   final NetworkGate _gate;
@@ -17,10 +28,18 @@ class PolicyHttpClient extends http.BaseClient {
   final NetworkPolicy? _pair;
   final _active = <Completer<void>, StreamSubscription<NetworkKind>>{};
   bool _closed = false;
+  bool _cancelled = false;
+
+  void _cancel() {
+    _cancelled = true;
+    for (final entry in _active.entries.toList()) {
+      if (!entry.key.isCompleted) entry.key.complete();
+    }
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (_closed) throw StateError('Client chiuso');
+    if (_closed || _cancelled) throw StateError('Client chiuso o interrotto');
     if (request is! http.Request || request is http.Abortable) {
       throw UnsupportedError('Richiesta HTTP non supportata');
     }
@@ -133,6 +152,7 @@ class PolicyHttpClient extends http.BaseClient {
   @override
   void close() {
     _closed = true;
+    _cancel();
     for (final entry in _active.entries.toList()) {
       if (!entry.key.isCompleted) entry.key.complete();
       entry.value.cancel();

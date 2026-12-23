@@ -25,6 +25,36 @@ class LateResponseClient extends http.BaseClient {
 }
 
 void main() {
+  test(
+    'cancellation aborts a pending request and prevents another request',
+    () async {
+      final events = StreamController<NetworkKind>(sync: true);
+      final gate = NetworkGate(events.stream);
+      final stop = Completer<void>();
+      final inner = PendingClient();
+      final client = PolicyHttpClient(
+        inner,
+        gate,
+        NetworkPolicy.wifiOnly,
+        null,
+        abortSignal: stop.future,
+      );
+      events.add(NetworkKind.wifi);
+      final request = client.get(Uri.https('example.com'));
+      final assertion = expectLater(
+        request,
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      stop.complete();
+      await assertion;
+      await expectLater(client.get(Uri.https('example.com')), throwsStateError);
+      expect(inner.calls, 1);
+      client.close();
+      await gate.dispose();
+      await events.close();
+    },
+  );
+
   for (final interruption in ['network', 'close']) {
     test('interrupts a stalled response body on $interruption', () async {
       final events = StreamController<NetworkKind>(sync: true);
@@ -86,6 +116,38 @@ void main() {
       },
     );
     events.add(NetworkKind.mobile);
+    await Future<void>.delayed(Duration.zero);
+    expect(finished, isFalse);
+    inner.ready.complete(http.StreamedResponse(Stream.value([1]), 200));
+    await assertion;
+    client.close();
+    await gate.dispose();
+    await events.close();
+  });
+  test('worker cancellation waits for an in-flight write to settle', () async {
+    final events = StreamController<NetworkKind>(sync: true);
+    final gate = NetworkGate(events.stream);
+    final inner = LateResponseClient();
+    final stop = Completer<void>();
+    final client = PolicyHttpClient(
+      inner,
+      gate,
+      NetworkPolicy.wifiOnly,
+      null,
+      abortSignal: stop.future,
+    );
+    events.add(NetworkKind.wifi);
+    var finished = false;
+    final request = client.post(Uri.https('example.com'));
+    final assertion = expectLater(
+      request,
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    request.then<void>(
+      (_) => finished = true,
+      onError: (Object _, StackTrace __) => finished = true,
+    );
+    stop.complete();
     await Future<void>.delayed(Duration.zero);
     expect(finished, isFalse);
     inner.ready.complete(http.StreamedResponse(Stream.value([1]), 200));
