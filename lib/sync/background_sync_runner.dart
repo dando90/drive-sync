@@ -74,6 +74,7 @@ class BackgroundSyncRunner {
   Future<BackgroundRunStatus> run(
     String pairId, {
     required bool Function() cancelled,
+    NetworkPolicy? expectedNetworkPolicy,
   }) async {
     if (pairId.isEmpty) throw ArgumentError.value(pairId, 'pairId');
     try {
@@ -91,6 +92,9 @@ class BackgroundSyncRunner {
         settings.defaultNetwork,
         pair.networkPolicy,
       );
+      if (expectedNetworkPolicy != null && policy != expectedNetworkPolicy) {
+        return BackgroundRunStatus.configurationChanged;
+      }
       if (cancelled()) return BackgroundRunStatus.interrupted;
       if (!networkAllowed(policy, network())) {
         return BackgroundRunStatus.networkDenied;
