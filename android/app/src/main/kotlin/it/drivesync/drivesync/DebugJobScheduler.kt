@@ -39,6 +39,16 @@ object DebugJobScheduler {
                         scheduler.cancel(JOB_ID)
                         result.success(null)
                     }
+                    "pending" -> {
+                        val pairId = call.arguments as? String
+                        if (pairId.isNullOrEmpty() || pairId.length > 128) {
+                            result.error("invalid_pair", "Coppia non valida", null)
+                        } else {
+                            result.success(scheduler.allPendingJobs.any {
+                                it.id == JOB_ID && it.extras.getString("pairId") == pairId
+                            })
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             } catch (_: Exception) {

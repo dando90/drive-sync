@@ -33,4 +33,20 @@ void main() {
     );
     expect(calls, isEmpty);
   });
+  test(
+    'checks whether the selected pair has a diagnostic in Android',
+    () async {
+      final scheduler = AndroidDebugJobScheduler(channel: channel);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return true;
+          });
+      expect(await scheduler.pending('pair'), isTrue);
+      expect(calls.single.method, 'pending');
+      expect(calls.single.arguments, 'pair');
+      await expectLater(scheduler.pending(''), throwsFormatException);
+      expect(calls, hasLength(1));
+    },
+  );
 }

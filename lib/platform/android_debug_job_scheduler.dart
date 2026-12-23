@@ -16,4 +16,13 @@ class AndroidDebugJobScheduler {
   }
 
   Future<void> cancel() => _channel.invokeMethod<void>('cancel');
+
+  Future<bool> pending(String pairId) async {
+    if (pairId.isEmpty || pairId.length > 128) {
+      throw const FormatException('Coppia non valida');
+    }
+    final result = await _channel.invokeMethod<bool>('pending', pairId);
+    if (result == null) throw StateError('Stato non disponibile');
+    return result;
+  }
 }

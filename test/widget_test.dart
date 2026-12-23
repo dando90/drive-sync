@@ -6,6 +6,8 @@ import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/sync/sync_planner.dart';
 import 'package:drivesync/sync/background_sync_runner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -17,6 +19,46 @@ void main() {
         InMemorySharedPreferencesAsync.empty(),
   );
   tearDown(() => SharedPreferencesAsyncPlatform.instance = null);
+
+  testWidgets('refresh shows when Android still has a background test', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('it.drivesync/debug_job');
+    var pending = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'pending');
+          expect(call.arguments, 'pair');
+          return pending;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await SettingsRepository().save(
+      const SyncSettings(
+        defaultNetwork: NetworkPolicy.wifiOnly,
+        pairs: [
+          FolderPair(
+            id: 'pair',
+            localTreeUri: 'local',
+            driveFolderId: 'drive',
+            direction: SyncDirection.bidirectional,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('in attesa o in corso'), findsOneWidget);
+    pending = false;
+    await tester.tap(find.byTooltip('Aggiorna stato'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('in attesa o in corso'), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   testWidgets(
     'refreshes background outcome on resume and removes it with the pair',

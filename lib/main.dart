@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 import 'config/settings_repository.dart';
 import 'config/manual_run_repository.dart';
@@ -12,6 +13,7 @@ import 'drive/drive_browser_page.dart';
 import 'drive/drive_folder_browser.dart';
 import 'platform/platform_services.dart';
 import 'platform/android_background_worker.dart';
+import 'platform/android_debug_job_scheduler.dart';
 import 'sync/sync_planner.dart';
 import 'sync/sync_preview_page.dart';
 import 'sync/run_guard.dart';
@@ -131,6 +133,7 @@ class _SettingsPageState extends State<SettingsPage>
   final _manualRuns = ManualRunRepository();
   final _backgroundRuns = BackgroundRunRepository();
   final _backgroundFutures = <String, Future<BackgroundRunSummary?>>{};
+  final _pendingFutures = <String, Future<bool>>{};
   final _runFutures = <String, Future<ManualRunSummary?>>{};
   late final StreamSubscription<String> _runSubscription;
   SyncSettings? _settings;
@@ -161,7 +164,10 @@ class _SettingsPageState extends State<SettingsPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      setState(_backgroundFutures.clear);
+      setState(() {
+        _backgroundFutures.clear();
+        _pendingFutures.clear();
+      });
     }
   }
 
@@ -202,6 +208,7 @@ class _SettingsPageState extends State<SettingsPage>
           final ids = settings.pairs.map((pair) => pair.id).toSet();
           _runFutures.removeWhere((id, _) => !ids.contains(id));
           _backgroundFutures.removeWhere((id, _) => !ids.contains(id));
+          _pendingFutures.removeWhere((id, _) => !ids.contains(id));
         });
       }
     } catch (error) {
@@ -292,7 +299,23 @@ class _SettingsPageState extends State<SettingsPage>
   Widget build(BuildContext context) {
     final settings = _settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('DriveSync')),
+      appBar: AppBar(
+        title: const Text('DriveSync'),
+        actions: [
+          IconButton(
+            tooltip: 'Aggiorna stato',
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              setState(() {
+                _runFutures.clear();
+                _backgroundFutures.clear();
+                _pendingFutures.clear();
+              });
+              _load();
+            },
+          ),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -383,6 +406,27 @@ class _SettingsPageState extends State<SettingsPage>
                                   : Text(backgroundRunLabel(summary));
                             },
                           ),
+                          if (kDebugMode &&
+                              defaultTargetPlatform == TargetPlatform.android)
+                            FutureBuilder<bool>(
+                              future: _pendingFutures.putIfAbsent(
+                                pair.id,
+                                () =>
+                                    AndroidDebugJobScheduler().pending(pair.id),
+                              ),
+                              builder: (context, snapshot) {
+                                if (snapshot.hasError) {
+                                  return const Text(
+                                    'Stato della prova background non disponibile.',
+                                  );
+                                }
+                                return snapshot.data == true
+                                    ? const Text(
+                                        'Prova background affidata ad Android: in attesa o in corso.',
+                                      )
+                                    : const SizedBox.shrink();
+                              },
+                            ),
                         ],
                       ),
                       isThreeLine: true,
@@ -402,9 +446,10 @@ class _SettingsPageState extends State<SettingsPage>
                                 ),
                               );
                               if (mounted) {
-                                setState(
-                                  () => _backgroundFutures.remove(pair.id),
-                                );
+                                setState(() {
+                                  _backgroundFutures.remove(pair.id);
+                                  _pendingFutures.remove(pair.id);
+                                });
                               }
                             },
                           ),
