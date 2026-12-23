@@ -6,7 +6,12 @@ import 'sync_planner.dart';
 /// revalidate these values and confirm local absence before publishing.
 typedef PreviewDownload = ({String fileId, int size, FileVersion version});
 
-enum PreviewConflictReason { destinationModified, destinationMissing }
+enum PreviewConflictReason {
+  destinationModified,
+  destinationMissing,
+  localDeletedRemoteModified,
+  remoteDeletedLocalModified,
+}
 
 class PreviewItem {
   const PreviewItem({
@@ -235,7 +240,26 @@ class SyncPreview {
         final sourceBefore = direction == SyncDirection.localToCloud
             ? baseline?.local
             : baseline?.cloud;
+        bool changed(FileVersion current, FileVersion previous) =>
+            current.fingerprint != previous.fingerprint ||
+            !current.modifiedAt.isAtSameMomentAs(previous.modifiedAt);
         if (action == SyncAction.conflict &&
+            baseline?.local != null &&
+            baseline?.cloud != null &&
+            baseline!.local!.fingerprint == baseline.cloud!.fingerprint &&
+            local[path] == null &&
+            remote[path] != null &&
+            changed(remote[path]!, baseline.cloud!)) {
+          conflictReason = PreviewConflictReason.localDeletedRemoteModified;
+        } else if (action == SyncAction.conflict &&
+            baseline?.local != null &&
+            baseline?.cloud != null &&
+            baseline!.local!.fingerprint == baseline.cloud!.fingerprint &&
+            remote[path] == null &&
+            local[path] != null &&
+            changed(local[path]!, baseline.local!)) {
+          conflictReason = PreviewConflictReason.remoteDeletedLocalModified;
+        } else if (action == SyncAction.conflict &&
             direction != SyncDirection.bidirectional &&
             baseline?.local != null &&
             baseline?.cloud != null &&

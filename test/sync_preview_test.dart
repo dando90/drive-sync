@@ -378,6 +378,67 @@ void main() {
     }
   });
   test(
+    'explains concurrent deletion and modification without modifying history',
+    () async {
+      final old = FileVersion(
+        fingerprint: 'old',
+        modifiedAt: DateTime.utc(2024),
+      );
+      for (final direction in SyncDirection.values) {
+        for (final localDeleted in [true, false]) {
+          for (final metadataOnly in [true, false]) {
+            final changed = FileVersion(
+              fingerprint: metadataOnly ? 'old' : 'new',
+              modifiedAt: DateTime.utc(2025),
+            );
+            final local = localDeleted ? null : changed;
+            final remote = localDeleted ? changed : null;
+            final history = History()
+              ..values['file.txt'] = PreviousVersions(local: old, cloud: old);
+            final result =
+                await SyncPreview(
+                  localScan: () async => LocalSnapshot(
+                    files: [
+                      if (local != null)
+                        StoredFile(path: 'file.txt', version: local),
+                    ],
+                  ),
+                  driveScan: () async => DriveInventoryResult(
+                    files: [
+                      if (remote != null)
+                        DriveBinaryFile(
+                          id: 'id',
+                          path: 'file.txt',
+                          modifiedAt: remote.modifiedAt,
+                          size: 1,
+                          sha256: null,
+                        ),
+                    ],
+                    unsupported: const [],
+                  ),
+                  checksum: (_, __) async => remote!.fingerprint,
+                  history: history,
+                ).inspect(
+                  pairId: 'pair',
+                  direction: direction,
+                  networkPermitted: () => true,
+                );
+            expect(result.items.single.action, SyncAction.conflict);
+            expect(
+              result.items.single.conflictReason,
+              localDeleted
+                  ? PreviewConflictReason.localDeletedRemoteModified
+                  : PreviewConflictReason.remoteDeletedLocalModified,
+            );
+            expect(result.items.single.newRemoteFile, isFalse);
+            expect(result.items.single.newLocalFile, isNull);
+            expect(history.saved, isFalse);
+          }
+        }
+      }
+    },
+  );
+  test(
     'offers recovery for a matching reservation in a nested folder',
     () async {
       final preview = SyncPreview(

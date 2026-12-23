@@ -2137,7 +2137,14 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       title: Text(item.path),
                       subtitle: Text(
                         item.conflictReason ==
-                                PreviewConflictReason.destinationMissing
+                                PreviewConflictReason.localDeletedRemoteModified
+                            ? 'Eliminato sul telefono e modificato su Drive: la versione su Drive è conservata. Controlla prima di proseguire.'
+                            : item.conflictReason ==
+                                  PreviewConflictReason
+                                      .remoteDeletedLocalModified
+                            ? 'Eliminato su Drive e modificato sul telefono: la versione sul telefono è conservata. Controlla prima di proseguire.'
+                            : item.conflictReason ==
+                                  PreviewConflictReason.destinationMissing
                             ? 'File non più presente ${widget.pair.direction == SyncDirection.localToCloud ? 'su Drive' : 'sul telefono'}: controlla prima di proseguire'
                             : item.conflictReason ==
                                   PreviewConflictReason.destinationModified
