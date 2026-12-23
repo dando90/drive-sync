@@ -34,7 +34,14 @@ enum BackgroundRunStatus {
 
 /// Some work was completed or inspected, but the pair still needs work.
 class BackgroundIncomplete implements Exception {
-  const BackgroundIncomplete();
+  const BackgroundIncomplete({
+    this.uploaded = 0,
+    this.remaining = 0,
+    this.cleanupPending = false,
+  });
+  final int uploaded;
+  final int remaining;
+  final bool cleanupPending;
 }
 
 /// Coordinates one scheduled run without depending on Android or a provider.

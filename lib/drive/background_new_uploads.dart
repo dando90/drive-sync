@@ -24,11 +24,6 @@ class BackgroundNewUploadsResult {
   final int uploaded;
   final int remaining;
   final bool cleanupPending;
-
-  /// Prevent a partial execution from being reported as a complete run.
-  void requireComplete() {
-    if (remaining != 0 || cleanupPending) throw const BackgroundIncomplete();
-  }
 }
 
 /// Executes only verified new uploads, retaining other work for a future run.
@@ -114,10 +109,18 @@ class BackgroundNewUploads {
       // Reconciliation is required before starting another mutation.
       if (cleanupPending) break;
     }
-    return BackgroundNewUploadsResult(
+    final outcome = BackgroundNewUploadsResult(
       uploaded: completed,
       remaining: remaining + uploads.length - completed,
       cleanupPending: cleanupPending,
     );
+    if (outcome.remaining != 0 || outcome.cleanupPending) {
+      throw BackgroundIncomplete(
+        uploaded: outcome.uploaded,
+        remaining: outcome.remaining,
+        cleanupPending: outcome.cleanupPending,
+      );
+    }
+    return outcome;
   }
 }

@@ -63,10 +63,15 @@ void main() {
     'scans, transfers a new file, and reports unsupported remaining work',
     () async {
       local.emptyDirectory = true;
-      final result = await service.run(pair: pair, permitted: () => true);
-      expect(result.uploaded, 1);
-      expect(result.remaining, 1);
-      expect(result.cleanupPending, isFalse);
+      await expectLater(
+        service.run(pair: pair, permitted: () => true),
+        throwsA(
+          isA<BackgroundIncomplete>()
+              .having((e) => e.uploaded, 'uploaded', 1)
+              .having((e) => e.remaining, 'remaining', 1)
+              .having((e) => e.cleanupPending, 'cleanupPending', false),
+        ),
+      );
       expect(
         history.entries['file.txt']!.local!.fingerprint,
         version.fingerprint,
@@ -74,6 +79,13 @@ void main() {
       expect(remote.createRequests, 1);
     },
   );
+
+  test('reports completion when the new upload is the only work', () async {
+    final result = await service.run(pair: pair, permitted: () => true);
+    expect(result.uploaded, 1);
+    expect(result.remaining, 0);
+    expect(result.cleanupPending, isFalse);
+  });
 
   test('pending local recovery prevents scanning and transfers', () async {
     history.pending = true;
@@ -101,10 +113,14 @@ void main() {
       identityHash: 'id',
       sourceHash: 'source',
     );
-    final result = await service.run(pair: pair, permitted: () => true);
-    expect(result.uploaded, 1);
-    expect(result.remaining, 1);
-    expect(result.requireComplete, throwsA(isA<BackgroundIncomplete>()));
+    await expectLater(
+      service.run(pair: pair, permitted: () => true),
+      throwsA(
+        isA<BackgroundIncomplete>()
+            .having((e) => e.uploaded, 'uploaded', 1)
+            .having((e) => e.remaining, 'remaining', 1),
+      ),
+    );
   });
 
   test('runner reports incomplete when an empty directory remains', () async {
@@ -131,8 +147,7 @@ void main() {
           client: remote.client,
           auth: TestAuth(),
         );
-        final result = await batch.run(pair: pair, permitted: permitted);
-        result.requireComplete();
+        await batch.run(pair: pair, permitted: permitted);
       },
     );
     expect(
@@ -140,6 +155,47 @@ void main() {
       BackgroundRunStatus.incomplete,
     );
     expect(remote.createRequests, 1);
+    expect(guard.held, isFalse);
+  });
+
+  test('transient network loss stops the batch before upload', () async {
+    final events = StreamController<NetworkKind>.broadcast(sync: true);
+    addTearDown(events.close);
+    var network = NetworkKind.wifi;
+    final guard = MemoryGuard();
+    local.onOpen = () {
+      network = NetworkKind.mobile;
+      events.add(network);
+      network = NetworkKind.wifi;
+      events.add(network);
+    };
+    final runner = BackgroundSyncRunner(
+      loadSettings: () async => const SyncSettings(
+        defaultNetwork: NetworkPolicy.wifiOnly,
+        pairs: [pair],
+      ),
+      network: () => network,
+      networkChanges: events.stream,
+      guard: guard,
+      authorization: TestAuthorization()..account = TestAccount('account'),
+      execute: (pair, account, permitted, scoped) async {
+        await BackgroundNewUploads(
+          local: local,
+          history: history,
+          vault: MemoryVault(),
+          guard: scoped,
+          openRecoveryHistory: () async => history,
+          client: remote.client,
+          auth: TestAuth(),
+        ).run(pair: pair, permitted: permitted);
+      },
+    );
+    expect(
+      await runner.run('pair', cancelled: () => false),
+      BackgroundRunStatus.interrupted,
+    );
+    expect(remote.createRequests, 0);
+    expect(history.entries, isEmpty);
     expect(guard.held, isFalse);
   });
 }
