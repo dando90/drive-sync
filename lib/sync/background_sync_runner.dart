@@ -28,7 +28,13 @@ enum BackgroundRunStatus {
   busy,
   configurationChanged,
   interrupted,
+  incomplete,
   failed,
+}
+
+/// Some work was completed or inspected, but the pair still needs work.
+class BackgroundIncomplete implements Exception {
+  const BackgroundIncomplete();
 }
 
 /// Coordinates one scheduled run without depending on Android or a provider.
@@ -144,8 +150,11 @@ class BackgroundSyncRunner {
           final scope = ScopedRunGuard(pairId: pair.id, owner: lease);
           try {
             await execute(pair, account, permitted, scope);
-          } catch (_) {
+          } catch (error) {
             if (!permitted()) return BackgroundRunStatus.interrupted;
+            if (error is BackgroundIncomplete) {
+              return BackgroundRunStatus.incomplete;
+            }
             rethrow;
           } finally {
             await scope.close();
