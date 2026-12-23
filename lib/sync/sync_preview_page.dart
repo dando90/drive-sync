@@ -22,6 +22,7 @@ import '../drive/drive_preview_service.dart';
 import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
+import '../platform/android_debug_job_scheduler.dart';
 import '../platform/private_download_stage.dart';
 import '../ports/download_recovery.dart';
 import 'network_gate.dart';
@@ -1770,6 +1771,66 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
+  Future<void> _scheduleBackgroundTest() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Prova in background'),
+        content: const Text(
+          'Usa solo cartelle di prova. Android avvierà un controllo quando possibile, anche con schermo spento, e può riprovare dopo un’interruzione. Verranno caricati su Drive soltanto i file nuovi; download, modifiche, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Avvia prova'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final scheduled = await AndroidDebugJobScheduler().schedule(
+        widget.pair.id,
+      );
+      if (mounted) {
+        setState(
+          () => _probeMessage = scheduled
+              ? 'Prova affidata ad Android. Può iniziare più tardi: torna alla lista delle coppie per controllare l’esito.'
+              : 'Una prova è già in attesa o in corso, oppure Android non l’ha accettata.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _probeMessage = 'Impossibile avviare la prova in background.',
+        );
+      }
+    }
+  }
+
+  Future<void> _cancelBackgroundTest() async {
+    try {
+      await AndroidDebugJobScheduler().cancel();
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              'Interruzione della prova richiesta ad Android. Un trasferimento già avviato potrebbe richiedere tempo per terminare.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _probeMessage =
+              'Impossibile interrompere la prova in background.',
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Anteprima sincronizzazione')),
@@ -1802,6 +1863,16 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 TextButton(
                   onPressed: !_busy ? _probeDisposableAppend : null,
                   child: const Text('Prova scrittura in cartella di test'),
+                ),
+                TextButton(
+                  onPressed: !_busy && widget.pair.driveAccountId != null
+                      ? _scheduleBackgroundTest
+                      : null,
+                  child: const Text('Prova caricamento in background'),
+                ),
+                TextButton(
+                  onPressed: !_busy ? _cancelBackgroundTest : null,
+                  child: const Text('Interrompi prova in background'),
                 ),
               ],
             ),

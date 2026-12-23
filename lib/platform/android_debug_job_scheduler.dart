@@ -1,0 +1,19 @@
+import 'package:flutter/services.dart';
+
+/// A debug-only, explicitly requested one-shot Android job.
+class AndroidDebugJobScheduler {
+  AndroidDebugJobScheduler({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel('it.drivesync/debug_job');
+  final MethodChannel _channel;
+
+  Future<bool> schedule(String pairId) async {
+    if (pairId.isEmpty || pairId.length > 128) {
+      throw const FormatException('Coppia non valida');
+    }
+    final result = await _channel.invokeMethod<bool>('schedule', pairId);
+    if (result == null) throw StateError('Pianificazione non disponibile');
+    return result;
+  }
+
+  Future<void> cancel() => _channel.invokeMethod<void>('cancel');
+}

@@ -388,14 +388,21 @@ class _SettingsPageState extends State<SettingsPage>
                           IconButton(
                             tooltip: 'Anteprima sincronizzazione',
                             icon: const Icon(Icons.preview_outlined),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SyncPreviewPage(
-                                  pair: pair,
-                                  defaultNetwork: settings.defaultNetwork,
+                            onPressed: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => SyncPreviewPage(
+                                    pair: pair,
+                                    defaultNetwork: settings.defaultNetwork,
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                              if (mounted) {
+                                setState(
+                                  () => _backgroundFutures.remove(pair.id),
+                                );
+                              }
+                            },
                           ),
                           IconButton(
                             tooltip: 'Rimuovi coppia',

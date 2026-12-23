@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(SilentGoogleAuthorizationPlugin())
         flutterEngine.plugins.add(AndroidRuntimePlugin())
+        DebugJobScheduler.register(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.drivesync/display")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setAwake") {
