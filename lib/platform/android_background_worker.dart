@@ -31,6 +31,8 @@ class AndroidBackgroundWorker {
 
   void register() => _channel.setMethodCallHandler(_handle);
 
+  Future<void> announceReady() => _channel.invokeMethod<void>('ready');
+
   Future<Object?> _handle(MethodCall call) async {
     if (call.method == 'stop') {
       final stop = _stop;

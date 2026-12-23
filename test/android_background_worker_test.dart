@@ -22,6 +22,24 @@ void main() {
     return response.future.then((value) => codec.decodeEnvelope(value!));
   }
 
+  test('announces readiness to the Android host', () async {
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          return null;
+        });
+    final worker = AndroidBackgroundWorker(
+      channel: channel,
+      run: (_, __) async => BackgroundRunStatus.completed,
+    );
+    worker.register();
+    await worker.announceReady();
+    expect(calls, ['ready']);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
   test('runs one pair, denies overlap, and propagates stop', () async {
     final started = Completer<void>();
     AndroidBackgroundWorker(

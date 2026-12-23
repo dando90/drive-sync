@@ -21,7 +21,8 @@ void main() => runApp(const DriveSyncApp());
 @pragma('vm:entry-point')
 void drivesyncWorkerMain() {
   WidgetsFlutterBinding.ensureInitialized();
-  AndroidBackgroundWorker().register();
+  final worker = AndroidBackgroundWorker()..register();
+  unawaited(worker.announceReady());
 }
 
 class DriveSyncApp extends StatelessWidget {
