@@ -129,6 +129,73 @@ void main() {
     expect(settings.pairs.single.id, isNot('old-id'));
     expect(await runs.load('old-id'), isNull);
   });
+
+  testWidgets(
+    'pair network override can be set and reset to the global policy',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = SettingsRepository();
+      await repository.save(
+        const SyncSettings(
+          defaultNetwork: NetworkPolicy.wifiOnly,
+          pairs: [
+            FolderPair(
+              id: 'pair',
+              localTreeUri: 'local',
+              driveFolderId: 'drive',
+              driveAccountId: 'account',
+              direction: SyncDirection.bidirectional,
+              networkPolicy: NetworkPolicy.mobile,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(DriveSyncApp(runGuard: MemoryGuard()));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Rete della coppia: Wi-Fi e dati mobili (senza roaming)',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Bidirezionale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wi-Fi e dati mobili (senza roaming)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Usa impostazione generale').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Salva coppia'));
+      await tester.tap(find.text('Salva coppia'));
+      await tester.pumpAndSettle();
+      final saved = (await repository.load()).pairs.single;
+      expect(saved.id, 'pair');
+      expect(saved.networkPolicy, isNull);
+      expect(find.textContaining('Rete generale: Solo Wi-Fi'), findsOneWidget);
+      await tester.tap(find.text('Bidirezionale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Usa impostazione generale').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Wi-Fi e dati mobili (anche in roaming)').last,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Salva coppia'));
+      await tester.tap(find.text('Salva coppia'));
+      await tester.pumpAndSettle();
+      final overridden = (await repository.load()).pairs.single;
+      expect(overridden.id, 'pair');
+      expect(overridden.networkPolicy, NetworkPolicy.roaming);
+      expect(
+        find.textContaining(
+          'Rete della coppia: Wi-Fi e dati mobili (anche in roaming)',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
   testWidgets(
     'shows and refreshes the last manual operation, then removes it with the pair',
     (tester) async {

@@ -41,8 +41,8 @@ class DriveSyncApp extends StatelessWidget {
 
 String networkLabel(NetworkPolicy policy) => switch (policy) {
   NetworkPolicy.wifiOnly => 'Solo Wi-Fi',
-  NetworkPolicy.mobile => 'Wi-Fi e dati mobili',
-  NetworkPolicy.roaming => 'Anche in roaming',
+  NetworkPolicy.mobile => 'Wi-Fi e dati mobili (senza roaming)',
+  NetworkPolicy.roaming => 'Wi-Fi e dati mobili (anche in roaming)',
 };
 
 String directionLabel(SyncDirection direction) => switch (direction) {
@@ -308,6 +308,7 @@ class _SettingsPageState extends State<SettingsPage>
               ),
             if (settings != null) ...[
               DropdownButton<NetworkPolicy>(
+                isExpanded: true,
                 value: settings.defaultNetwork,
                 items: NetworkPolicy.values
                     .map(
@@ -346,7 +347,7 @@ class _SettingsPageState extends State<SettingsPage>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'Telefono: ${localFolderLabel(pair.localTreeUri)}\nDrive: ${driveFolderLabel(pair.driveFolderId, pair.driveFolderLabel)}\n${pair.networkPolicy == null ? 'Rete generale' : networkLabel(pair.networkPolicy!)}',
+                            'Telefono: ${localFolderLabel(pair.localTreeUri)}\nDrive: ${driveFolderLabel(pair.driveFolderId, pair.driveFolderLabel)}\n${pair.networkPolicy == null ? 'Rete generale: ${networkLabel(settings.defaultNetwork)}' : 'Rete della coppia: ${networkLabel(pair.networkPolicy!)}'}',
                           ),
                           FutureBuilder<ManualRunSummary?>(
                             future: _runFutures.putIfAbsent(
@@ -546,6 +547,7 @@ class _PairEditorState extends State<PairEditor> {
             'Seleziona nuovamente la cartella per associare l’account Google.',
           ),
         DropdownButton<SyncDirection>(
+          isExpanded: true,
           value: _direction,
           items: SyncDirection.values
               .map(
@@ -558,6 +560,7 @@ class _PairEditorState extends State<PairEditor> {
           },
         ),
         DropdownButton<NetworkPolicy?>(
+          isExpanded: true,
           value: _network,
           hint: const Text('Usa impostazione generale'),
           items: [
