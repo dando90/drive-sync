@@ -18,6 +18,7 @@ import '../drive/drive_recovery_inspector.dart';
 import '../drive/drive_folder_path.dart';
 import '../drive/drive_folder_creator.dart';
 import '../drive/new_file_upload.dart';
+import '../drive/new_file_upload_service.dart';
 import '../drive/resumable_upload.dart';
 import '../drive/secure_upload_sessions.dart';
 import '../platform/platform_services.dart';
@@ -941,17 +942,6 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       if (account == null || _signIn.accountId != account) {
         throw StateError('Accedi nuovamente e verifica l’account Google');
       }
-      final expected = item.localVersion;
-      if (expected == null) throw StateError('Anteprima non valida');
-      // openSource re-scans and checks the preview fingerprint before opening.
-      final source = await _services.local.openSource(
-        widget.pair.localTreeUri,
-        item.path,
-        expected,
-      );
-      if (!_allowed || !_foreground || !mounted || _stopRequested) {
-        throw StateError('Trasferimento interrotto');
-      }
       client = PolicyHttpClient(
         widget.driveClientFactory?.call() ?? http.Client(),
         _gate,
@@ -969,98 +959,26 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
           _foreground &&
           _allowed &&
           _signIn.accountId == account;
-      final sessions = SecureUploadSessions(vault: _services.vault);
-      final lookup = DriveLookup(
-        client: client,
-        headers: _signIn.headers,
-        networkPermitted: permitted,
-      );
-      final ids = DriveIdReservations(
-        client: client,
-        headers: _signIn.headers,
-        vault: _services.vault,
-      );
-      final pathResolver = DriveFolderPath(lookup);
-      final parts = item.path.split('/');
-      final parentPath = parts.take(parts.length - 1).join('/');
-      final verifiedRoot = await pathResolver.resolveVerified(
-        rootId: widget.pair.driveFolderId,
-        relativePath: '',
-        networkPermitted: permitted,
-      );
-      if (verifiedRoot == null) {
-        throw StateError('Cartella Drive non disponibile');
-      }
-      final creator = DriveFolderCreator(
-        client: client,
-        headers: _signIn.headers,
-        lookup: lookup,
-        ids: ids,
-        guard: _mutationGuard,
-      );
-      final parent = await pathResolver.ensure(
-        rootId: verifiedRoot,
-        relativePath: parentPath,
-        networkPermitted: permitted,
-        ensureFolder: (parentId, name) => creator.ensureFolder(
-          pairId: widget.pair.id,
-          expectedAccountId: account,
-          currentAccountId: _signIn.accountId ?? '',
-          parentId: parentId,
-          name: name,
-          networkPermitted: permitted,
-        ),
-      );
-      final operation = NewFileUpload(
-        guard: _mutationGuard,
+      final operation = NewFileUploadService(
+        local: _services.local,
         history: history,
         intents: history as UploadIntentStore,
-        lookup: lookup,
-        ids: ids,
-        uploader: ResumableDriveUpload(
-          client: client,
-          headers: _signIn.headers,
-          sessions: sessions,
-        ),
-        checksum: DriveChecksumResolver(
-          client: client,
-          headers: _signIn.headers,
-        ),
+        vault: _services.vault,
+        guard: _services.runGuard,
+        openRecoveryHistory: _services.openHistory,
+        client: client,
+        auth: _signIn,
       );
-      final result = await operation.run(
-        pairId: widget.pair.id,
-        expectedAccountId: account,
-        currentAccountId: () => _signIn.accountId,
-        parentId: parent,
-        relativePath: item.path,
-        expectedLocal: expected,
-        source: source,
-        networkPermitted: permitted,
+      return await operation.upload(
+        pair: widget.pair,
+        item: item,
+        permitted: permitted,
         onProgress: (sent, total) {
           if (mounted && total > 0) {
             setState(() => _fileProgress = sent / total);
           }
         },
-        verifyLocal: () async {
-          return item.path.contains('/')
-              ? _services.local.inspectRelativeFile(
-                  widget.pair.localTreeUri,
-                  item.path,
-                )
-              : _services.local.inspectRootFile(
-                  widget.pair.localTreeUri,
-                  item.path,
-                );
-        },
-        verifyParent: () async =>
-            await pathResolver.resolveVerified(
-              rootId: widget.pair.driveFolderId,
-              relativePath: parentPath,
-              networkPermitted: permitted,
-            ) ==
-            parent,
       );
-      return result.cleanupPending;
     } finally {
       client?.close();
       _uploadClient = null;

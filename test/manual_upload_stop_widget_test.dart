@@ -36,7 +36,7 @@ class PausedFolders extends probe.TestFolders {
         StoredFile(
           path: name,
           version: FileVersion(
-            fingerprint: 'a' * 64,
+            fingerprint: emptyHash,
             modifiedAt: DateTime.utc(2025),
           ),
         ),
