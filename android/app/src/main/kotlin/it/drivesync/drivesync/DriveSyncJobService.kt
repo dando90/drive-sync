@@ -14,7 +14,7 @@ class DriveSyncJobService : JobService() {
     private val main = Handler(Looper.getMainLooper())
     private val sessions = mutableMapOf<Int, Session>()
 
-    private inner class Session(val params: JobParameters, val pairId: String) {
+    private inner class Session(val params: JobParameters, val pairId: String, val experimentalDownload: Boolean) {
         var engine: FlutterEngine? = null
         var channel: MethodChannel? = null
         var running = false
@@ -32,7 +32,7 @@ class DriveSyncJobService : JobService() {
             main.post { jobFinished(params, true) }
             return true
         }
-        val session = Session(params, pairId)
+        val session = Session(params, pairId, params.extras.getBoolean("experimentalDownload", false))
         sessions[params.jobId] = session
         main.postDelayed(session.timeout, 30_000)
         try {
@@ -53,7 +53,7 @@ class DriveSyncJobService : JobService() {
                             result.success(null)
                             main.removeCallbacks(session.timeout)
                             session.running = true
-                            channel.invokeMethod("run", session.pairId, object : MethodChannel.Result {
+                            channel.invokeMethod("run", mapOf("pairId" to session.pairId, "experimentalDownload" to session.experimentalDownload), object : MethodChannel.Result {
                                 override fun success(value: Any?) {
                                     val retry = value !in setOf("completed", "incomplete", "pairMissing", "authorizationRequired", "configurationChanged")
                                     finish(session, retry)

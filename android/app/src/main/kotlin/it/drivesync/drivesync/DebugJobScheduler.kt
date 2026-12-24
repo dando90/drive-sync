@@ -20,14 +20,23 @@ object DebugJobScheduler {
             try {
                 when (call.method) {
                     "schedule" -> {
-                        val pairId = call.arguments as? String
+                        val args = call.arguments
+                        val pairId = when (args) {
+                            is String -> args
+                            is Map<*, *> -> args["pairId"] as? String
+                            else -> null
+                        }
+                        val includeDownloads = (args as? Map<*, *>)?.get("experimentalDownload") == true
                         if (pairId.isNullOrEmpty() || pairId.length > 128) {
                             result.error("invalid_pair", "Coppia non valida", null)
                         } else if (scheduler.allPendingJobs.any { it.id == JOB_ID }) {
                             // Scheduling the same ID would stop an existing job.
                             result.success(false)
                         } else {
-                            val extras = PersistableBundle().apply { putString("pairId", pairId) }
+                            val extras = PersistableBundle().apply {
+                                putString("pairId", pairId)
+                                putBoolean("experimentalDownload", includeDownloads)
+                            }
                             val job = JobInfo.Builder(JOB_ID, ComponentName(context, DriveSyncJobService::class.java))
                                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                                 .setExtras(extras)

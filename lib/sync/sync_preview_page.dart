@@ -1771,13 +1771,15 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
-  Future<void> _scheduleBackgroundTest() async {
+  Future<void> _scheduleBackgroundTest({bool includeDownloads = false}) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Prova in background'),
-        content: const Text(
-          'Usa solo cartelle di prova. Android avvierà un controllo quando possibile, anche con schermo spento, e può riprovare dopo un’interruzione. Verranno caricati su Drive soltanto i file nuovi; download, modifiche, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.',
+        content: Text(
+          includeDownloads
+              ? 'Usa solo cartelle di prova e non modificarle con altre app. Android può avviare o ripetere la prova anche con schermo spento. Verranno trasferiti soltanto i nuovi file nelle direzioni consentite; un download incompleto può essere visibile e potrebbe richiedere una ripresa manuale. Aggiornamenti, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.'
+              : 'Usa solo cartelle di prova. Android avvierà un controllo quando possibile, anche con schermo spento, e può riprovare dopo un’interruzione. Verranno caricati su Drive soltanto i file nuovi; download, modifiche, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.',
         ),
         actions: [
           TextButton(
@@ -1795,6 +1797,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     try {
       final scheduled = await AndroidDebugJobScheduler().schedule(
         widget.pair.id,
+        experimentalDownload: includeDownloads,
       );
       if (mounted) {
         setState(
@@ -1869,6 +1872,12 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       ? _scheduleBackgroundTest
                       : null,
                   child: const Text('Prova caricamento in background'),
+                ),
+                TextButton(
+                  onPressed: !_busy && widget.pair.driveAccountId != null
+                      ? () => _scheduleBackgroundTest(includeDownloads: true)
+                      : null,
+                  child: const Text('Prova nuovi file in background'),
                 ),
                 TextButton(
                   onPressed: !_busy ? _cancelBackgroundTest : null,

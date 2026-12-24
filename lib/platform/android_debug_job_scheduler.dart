@@ -6,11 +6,19 @@ class AndroidDebugJobScheduler {
     : _channel = channel ?? const MethodChannel('it.drivesync/debug_job');
   final MethodChannel _channel;
 
-  Future<bool> schedule(String pairId) async {
+  Future<bool> schedule(
+    String pairId, {
+    bool experimentalDownload = false,
+  }) async {
     if (pairId.isEmpty || pairId.length > 128) {
       throw const FormatException('Coppia non valida');
     }
-    final result = await _channel.invokeMethod<bool>('schedule', pairId);
+    final result = await _channel.invokeMethod<bool>(
+      'schedule',
+      experimentalDownload
+          ? {'pairId': pairId, 'experimentalDownload': true}
+          : pairId,
+    );
     if (result == null) throw StateError('Pianificazione non disponibile');
     return result;
   }

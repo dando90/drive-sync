@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
@@ -10,6 +12,7 @@ import '../drive/background_drive_job.dart';
 import '../sync/background_sync_runner.dart';
 import '../sync/network_gate.dart';
 import 'android_foreground_guard.dart';
+import 'android_experimental_download.dart';
 import 'android_local_folders.dart';
 import 'android_silent_google_grant.dart';
 import 'google_account_directory.dart';
@@ -22,13 +25,13 @@ import 'sqlite_sync_history.dart';
 class AndroidBackgroundWorker {
   AndroidBackgroundWorker({
     MethodChannel? channel,
-    Future<BackgroundRunStatus> Function(String, Future<void>)? run,
+    Future<BackgroundRunStatus> Function(String, Future<void>, bool)? run,
   }) : _channel =
            channel ?? const MethodChannel('it.drivesync/background_worker'),
        _run = run ?? _runRecorded;
 
   final MethodChannel _channel;
-  final Future<BackgroundRunStatus> Function(String, Future<void>) _run;
+  final Future<BackgroundRunStatus> Function(String, Future<void>, bool) _run;
   Completer<void>? _stop;
 
   void register() => _channel.setMethodCallHandler(_handle);
@@ -42,15 +45,20 @@ class AndroidBackgroundWorker {
       return null;
     }
     if (call.method != 'run') throw MissingPluginException();
-    final id = call.arguments;
-    if (id is! String || id.isEmpty || id.length > 128) {
+    final args = call.arguments;
+    final id = args is Map ? args['pairId'] : args;
+    final includeDownloads = args is Map ? args['experimentalDownload'] : false;
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 128 ||
+        includeDownloads is! bool) {
       throw PlatformException(code: 'invalid_pair');
     }
     if (_stop != null) return BackgroundRunStatus.busy.name;
     final stop = Completer<void>();
     _stop = stop;
     try {
-      return (await _run(id, stop.future)).name;
+      return (await _run(id, stop.future, includeDownloads)).name;
     } catch (_) {
       return stop.isCompleted
           ? BackgroundRunStatus.interrupted.name
@@ -64,6 +72,7 @@ class AndroidBackgroundWorker {
   static Future<BackgroundRunStatus> _runRecorded(
     String pairId,
     Future<void> stop,
+    bool includeDownloads,
   ) async {
     final repository = BackgroundRunRepository();
     final recorder = BackgroundRunRecorder(
@@ -73,7 +82,12 @@ class AndroidBackgroundWorker {
     await recorder.start();
     BackgroundRunStatus result;
     try {
-      result = await _runOnAndroid(pairId, stop, recorder.progress);
+      result = await _runOnAndroid(
+        pairId,
+        stop,
+        recorder.progress,
+        includeDownloads,
+      );
     } catch (_) {
       result = BackgroundRunStatus.failed;
     }
@@ -85,6 +99,7 @@ class AndroidBackgroundWorker {
     String pairId,
     Future<void> stop,
     void Function(int completed, int total) onProgress,
+    bool includeDownloads,
   ) async {
     var stopped = false;
     stop.then((_) => stopped = true);
@@ -112,6 +127,20 @@ class AndroidBackgroundWorker {
         openHistory: SqliteSyncHistory.open,
         vault: vault,
         clientFactory: http.Client.new,
+        experimentalDownloadForGuard: kDebugMode && includeDownloads
+            ? (guard) => AndroidExperimentalDownload(
+                guard: guard,
+                openDirectory: () async {
+                  final path = await const MethodChannel(
+                    'it.drivesync/folders',
+                  ).invokeMethod<String>('privateJournalDownloadDirectory');
+                  if (path == null || path.isEmpty) {
+                    throw StateError('Area temporanea non disponibile');
+                  }
+                  return Directory(path);
+                },
+              )
+            : null,
       );
       return await job.run(
         pairId,

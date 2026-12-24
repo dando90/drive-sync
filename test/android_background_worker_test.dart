@@ -31,7 +31,7 @@ void main() {
         });
     final worker = AndroidBackgroundWorker(
       channel: channel,
-      run: (_, __) async => BackgroundRunStatus.completed,
+      run: (_, __, ___) async => BackgroundRunStatus.completed,
     );
     worker.register();
     await worker.announceReady();
@@ -44,8 +44,9 @@ void main() {
     final started = Completer<void>();
     AndroidBackgroundWorker(
       channel: channel,
-      run: (id, stop) async {
+      run: (id, stop, includeDownloads) async {
         expect(id, 'pair');
+        expect(includeDownloads, isFalse);
         started.complete();
         await stop;
         return BackgroundRunStatus.interrupted;
@@ -61,7 +62,7 @@ void main() {
   test('rejects invalid pair IDs and sanitizes unexpected failures', () async {
     AndroidBackgroundWorker(
       channel: channel,
-      run: (_, __) async {
+      run: (_, __, ___) async {
         throw StateError('sensitive provider error');
       },
     ).register();
@@ -73,6 +74,34 @@ void main() {
     );
     expect(await invoke('run', 'pair'), 'failed');
   });
+
+  test(
+    'download mode requires an explicit flag and rejects malformed requests',
+    () async {
+      final seen = <bool>[];
+      AndroidBackgroundWorker(
+        channel: channel,
+        run: (_, __, enabled) async {
+          seen.add(enabled);
+          return BackgroundRunStatus.completed;
+        },
+      ).register();
+      expect(
+        await invoke('run', {'pairId': 'pair', 'experimentalDownload': true}),
+        'completed',
+      );
+      expect(
+        await invoke('run', {'pairId': 'pair', 'experimentalDownload': false}),
+        'completed',
+      );
+      expect(await invoke('run', 'pair'), 'completed');
+      await expectLater(
+        invoke('run', {'pairId': 'pair', 'experimentalDownload': 'true'}),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(seen, [true, false, false]);
+    },
+  );
 
   test(
     'network gate becomes ready even when the first state is unknown',

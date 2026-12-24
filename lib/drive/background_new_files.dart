@@ -3,9 +3,9 @@ import 'package:http/http.dart' as http;
 import '../config/sync_settings.dart';
 import '../ports/download_recovery.dart';
 import '../ports/drive_auth.dart';
+import '../ports/experimental_download.dart';
 import '../ports/local_folders.dart';
 import '../ports/secret_vault.dart';
-import '../sync/pending_download_guard.dart';
 import '../sync/background_sync_runner.dart';
 import '../sync/run_guard.dart';
 import '../sync/storage.dart';
@@ -15,22 +15,25 @@ import 'drive_preview_service.dart';
 import 'new_file_upload_service.dart';
 
 /// A partial execution result, never evidence that a pair is fully synced.
-class BackgroundNewUploadsResult {
-  const BackgroundNewUploadsResult({
+class BackgroundNewFilesResult {
+  const BackgroundNewFilesResult({
     required this.uploaded,
+    required this.downloaded,
     required this.remaining,
     required this.cleanupPending,
   });
   final int uploaded;
+  final int downloaded;
   final int remaining;
   final bool cleanupPending;
 }
 
-/// Executes only verified new uploads, retaining other work for a future run.
+/// Executes verified new uploads and, when explicitly provided, experimental
+/// new-file downloads. Other work remains for a future run.
 /// The caller owns a run-wide lease, an abortable client and the history.
 /// This does not schedule work or implement a full synchronization.
-class BackgroundNewUploads {
-  BackgroundNewUploads({
+class BackgroundNewFiles {
+  BackgroundNewFiles({
     required this.local,
     required this.history,
     required this.vault,
@@ -38,6 +41,7 @@ class BackgroundNewUploads {
     required this.openRecoveryHistory,
     required this.client,
     required this.auth,
+    this.experimentalDownload,
   });
   final LocalFolders local;
   final HistoryStore history;
@@ -46,8 +50,9 @@ class BackgroundNewUploads {
   final Future<HistoryStore> Function() openRecoveryHistory;
   final http.Client client;
   final DriveAuth auth;
+  final ExperimentalDownload? experimentalDownload;
 
-  Future<BackgroundNewUploadsResult> run({
+  Future<BackgroundNewFilesResult> run({
     required FolderPair pair,
     required bool Function() permitted,
     void Function(int completed, int total)? onProgress,
@@ -59,13 +64,14 @@ class BackgroundNewUploads {
       throw StateError('Registro di recupero non disponibile');
     }
     if (!permitted()) throw StateError('Rete non consentita');
-    if ((await (recovery as DownloadRecoveryStore).pendingDownloads(
-          pair.id,
-        )).isNotEmpty ||
-        (await (recovery as LocalDirectoryRecoveryStore)
-                .pendingLocalDirectories(pair.id))
-            .isNotEmpty) {
-      throw PendingDownloadsExist();
+    final pendingDownloads = await (recovery as DownloadRecoveryStore)
+        .pendingDownloads(pair.id);
+    final pendingDirectories = await (recovery as LocalDirectoryRecoveryStore)
+        .pendingLocalDirectories(pair.id);
+    if (pendingDownloads.isNotEmpty || pendingDirectories.isNotEmpty) {
+      throw BackgroundIncomplete(
+        remaining: pendingDownloads.length + pendingDirectories.length,
+      );
     }
     if (!permitted()) throw StateError('Rete non consentita');
     final result = await DrivePreviewService(
@@ -76,19 +82,21 @@ class BackgroundNewUploads {
       auth: auth,
     ).inspect(pair: pair, permitted: permitted);
     final uploads = result.items.where((item) => item.newRemoteFile).toList();
-    final pendingUploads = await (recovery as UploadIntentStore)
-        .pendingUploadPaths(pair.id);
-    final uploadPaths = uploads.map((item) => item.path).toSet();
+    final downloads = result.items
+        .where((item) => item.newLocalFile != null)
+        .toList();
     final remaining =
         result.items
             .where(
-              (item) => !item.newRemoteFile && item.action != SyncAction.none,
+              (item) =>
+                  !item.newRemoteFile &&
+                  item.newLocalFile == null &&
+                  item.action != SyncAction.none,
             )
             .length +
         result.unsupported.length +
         result.emptyDirectoriesNotSynced.length +
-        result.matchingUntrackedFiles +
-        pendingUploads.where((path) => !uploadPaths.contains(path)).length;
+        result.matchingUntrackedFiles;
     final upload = NewFileUploadService(
       local: local,
       history: history,
@@ -100,6 +108,7 @@ class BackgroundNewUploads {
       auth: auth,
     );
     var completed = 0;
+    var downloaded = 0;
     var cleanupPending = false;
     void report() {
       try {
@@ -120,9 +129,33 @@ class BackgroundNewUploads {
       // Reconciliation is required before starting another mutation.
       if (cleanupPending) break;
     }
-    final outcome = BackgroundNewUploadsResult(
+    final downloader = experimentalDownload;
+    final pendingUploads = await (recovery as UploadIntentStore)
+        .pendingUploadPaths(pair.id);
+    if (!cleanupPending && pendingUploads.isEmpty && downloader != null) {
+      for (final item in downloads) {
+        if (!permitted()) throw StateError('Rete non consentita');
+        await downloader.run(
+          pair: pair,
+          path: item.path,
+          preview: item.newLocalFile,
+          auth: auth,
+          client: client,
+          permitted: permitted,
+        );
+        downloaded++;
+      }
+    }
+    final outcome = BackgroundNewFilesResult(
       uploaded: completed,
-      remaining: remaining + uploads.length - completed,
+      downloaded: downloaded,
+      remaining:
+          remaining +
+          uploads.length -
+          completed +
+          downloads.length -
+          downloaded +
+          pendingUploads.length,
       cleanupPending: cleanupPending,
     );
     if (outcome.remaining != 0 || outcome.cleanupPending) {

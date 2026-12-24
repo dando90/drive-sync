@@ -1,0 +1,167 @@
+import 'dart:convert';
+
+import 'package:drivesync/config/sync_settings.dart';
+import 'package:drivesync/drive/background_new_files.dart';
+import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/experimental_download.dart';
+import 'package:drivesync/ports/local_folders.dart';
+import 'package:drivesync/sync/background_sync_runner.dart';
+import 'package:drivesync/sync/storage.dart';
+import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/sync_preview.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'background_new_uploads_test.dart' show History;
+import 'new_file_upload_service_test.dart' show TestAuth;
+import 'new_file_upload_test.dart' show MemoryGuard, MemoryVault;
+
+class EmptyFolders extends Fake implements LocalFolders {
+  @override
+  Future<LocalSnapshot> scan(String treeUri) async =>
+      const LocalSnapshot(files: []);
+}
+
+class FakeDownloader extends Fake implements ExperimentalDownload {
+  final paths = <String>[];
+  bool fail = false;
+  @override
+  Future<void> run({
+    required FolderPair pair,
+    required String path,
+    required PreviewDownload? preview,
+    required DriveAuth auth,
+    required http.Client client,
+    required bool Function() permitted,
+    void Function(int, int)? onProgress,
+  }) async {
+    expect(permitted(), isTrue);
+    expect(preview!.fileId, 'remote-id');
+    paths.add(path);
+    if (fail) throw StateError('download failed');
+  }
+}
+
+void main() {
+  FolderPair pair(SyncDirection direction) => FolderPair(
+    id: 'pair',
+    localTreeUri: 'local',
+    driveFolderId: 'parent',
+    driveAccountId: 'account',
+    direction: direction,
+  );
+  late History history;
+  late FakeDownloader downloader;
+  late http.Client client;
+  setUp(() {
+    history = History();
+    downloader = FakeDownloader();
+    client = MockClient((request) async {
+      if (request.url.path == '/drive/v3/files/parent') {
+        return http.Response(
+          jsonEncode({
+            'id': 'parent',
+            'mimeType': 'application/vnd.google-apps.folder',
+            'trashed': false,
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/drive/v3/files') {
+        return http.Response(
+          jsonEncode({
+            'files': [
+              {
+                'id': 'remote-id',
+                'name': 'remote.txt',
+                'mimeType': 'text/plain',
+                'size': '3',
+                'modifiedTime': '2025-01-01T00:00:00Z',
+                'sha256Checksum': 'a' * 64,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      throw StateError('unexpected request');
+    });
+  });
+  BackgroundNewFiles operation({ExperimentalDownload? download}) =>
+      BackgroundNewFiles(
+        local: EmptyFolders(),
+        history: history,
+        vault: MemoryVault(),
+        guard: MemoryGuard(),
+        openRecoveryHistory: () async => history,
+        client: client,
+        auth: TestAuth(),
+        experimentalDownload: download,
+      );
+
+  test(
+    'a remote-only file remains incomplete unless download is explicitly enabled',
+    () async {
+      await expectLater(
+        operation().run(
+          pair: pair(SyncDirection.bidirectional),
+          permitted: () => true,
+        ),
+        throwsA(
+          isA<BackgroundIncomplete>().having(
+            (e) => e.remaining,
+            'remaining',
+            1,
+          ),
+        ),
+      );
+      expect(downloader.paths, isEmpty);
+      final result = await operation(
+        download: downloader,
+      ).run(pair: pair(SyncDirection.bidirectional), permitted: () => true);
+      expect(result.downloaded, 1);
+      expect(result.remaining, 0);
+      expect(downloader.paths, ['remote.txt']);
+    },
+  );
+
+  test('a one-way upload never downloads a destination-only file', () async {
+    final result = await operation(
+      download: downloader,
+    ).run(pair: pair(SyncDirection.localToCloud), permitted: () => true);
+    expect(result.downloaded, 0);
+    expect(downloader.paths, isEmpty);
+  });
+
+  test('a download failure propagates without recording a baseline', () async {
+    downloader.fail = true;
+    await expectLater(
+      operation(
+        download: downloader,
+      ).run(pair: pair(SyncDirection.cloudToLocal), permitted: () => true),
+      throwsStateError,
+    );
+    expect(history.entries, isEmpty);
+  });
+
+  test(
+    'an unresolved upload prevents downloading even a different remote file',
+    () async {
+      await history.prepareUpload(
+        pairId: 'pair',
+        path: 'old.txt',
+        identityHash: 'id',
+        sourceHash: 'source',
+      );
+      await expectLater(
+        operation(
+          download: downloader,
+        ).run(pair: pair(SyncDirection.bidirectional), permitted: () => true),
+        throwsA(isA<BackgroundIncomplete>()),
+      );
+      expect(downloader.paths, isEmpty);
+      expect(history.entries, isEmpty);
+    },
+  );
+}

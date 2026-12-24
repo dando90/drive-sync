@@ -49,4 +49,15 @@ void main() {
       expect(calls, hasLength(1));
     },
   );
+  test('download diagnostic sends an explicit opt-in flag', () async {
+    final scheduler = AndroidDebugJobScheduler(channel: channel);
+    expect(
+      await scheduler.schedule('pair', experimentalDownload: true),
+      isTrue,
+    );
+    expect(calls.single.arguments, {
+      'pairId': 'pair',
+      'experimentalDownload': true,
+    });
+  });
 }

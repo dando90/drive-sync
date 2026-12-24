@@ -2,6 +2,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/sync_settings.dart';
 import '../ports/local_folders.dart';
+import '../ports/experimental_download.dart';
 import '../ports/secret_vault.dart';
 import '../sync/background_sync_runner.dart';
 import '../sync/network_gate.dart';
@@ -10,7 +11,7 @@ import '../sync/run_guard.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import 'background_google_authorization.dart';
-import 'background_new_uploads.dart';
+import 'background_new_files.dart';
 
 /// Composes one background run. It does not schedule itself or expose an
 /// Android worker. The caller owns [gate] and must supply abortable clients.
@@ -24,6 +25,7 @@ class BackgroundDriveJob {
     required this.openHistory,
     required this.vault,
     required this.clientFactory,
+    this.experimentalDownloadForGuard,
   });
   final Future<SyncSettings> Function() loadSettings;
   final NetworkGate gate;
@@ -33,6 +35,8 @@ class BackgroundDriveJob {
   final Future<HistoryStore> Function() openHistory;
   final SecretVault vault;
   final http.Client Function() clientFactory;
+  final ExperimentalDownload Function(SyncRunGuard guard)?
+  experimentalDownloadForGuard;
 
   Future<BackgroundRunStatus> run(
     String pairId, {
@@ -96,7 +100,7 @@ class BackgroundDriveJob {
           try {
             if (!permitted()) throw StateError('Operazione interrotta');
             history = await openHistory();
-            await BackgroundNewUploads(
+            await BackgroundNewFiles(
               local: local,
               history: history,
               vault: vault,
@@ -104,6 +108,7 @@ class BackgroundDriveJob {
               openRecoveryHistory: openHistory,
               client: client,
               auth: BackgroundDriveAuth(account),
+              experimentalDownload: experimentalDownloadForGuard?.call(scoped),
             ).run(pair: pair, permitted: permitted, onProgress: onProgress);
           } finally {
             client.close();

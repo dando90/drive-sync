@@ -65,7 +65,7 @@ String backgroundRunLabel(BackgroundRunSummary summary) {
   String two(int value) => value.toString().padLeft(2, '0');
   final label = switch (status) {
     BackgroundRunStatus.completed =>
-      'Ultimo controllo in background: nuovi caricamenti completati.',
+      'Ultimo controllo in background: trasferimenti dei nuovi file completati.',
     BackgroundRunStatus.incomplete =>
       'Ultimo controllo in background: restano operazioni da eseguire.',
     BackgroundRunStatus.pairMissing =>

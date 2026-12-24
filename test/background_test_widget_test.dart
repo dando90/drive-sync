@@ -64,6 +64,21 @@ void main() {
       expect(calls.single.method, 'schedule');
       expect(calls.single.arguments, 'pair');
       expect(find.textContaining('Prova affidata ad Android'), findsOneWidget);
+      calls.clear();
+      await tester.ensureVisible(find.text('Prova nuovi file in background'));
+      await tester.tap(find.text('Prova nuovi file in background'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('un download incompleto può essere visibile'),
+        findsOneWidget,
+      );
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Avvia prova'));
+      await tester.pumpAndSettle();
+      expect(calls.single.arguments, {
+        'pairId': 'pair',
+        'experimentalDownload': true,
+      });
       debugDefaultTargetPlatformOverride = null;
     },
   );

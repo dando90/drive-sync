@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:drivesync/config/sync_settings.dart';
-import 'package:drivesync/drive/background_new_uploads.dart';
+import 'package:drivesync/drive/background_new_files.dart';
 import 'package:drivesync/ports/download_recovery.dart';
-import 'package:drivesync/sync/pending_download_guard.dart';
 import 'package:drivesync/sync/background_sync_runner.dart';
 import 'package:drivesync/sync/storage.dart';
 import 'package:drivesync/sync/sync_planner.dart';
@@ -42,13 +41,13 @@ void main() {
   late History history;
   late Folders local;
   late Remote remote;
-  late BackgroundNewUploads service;
+  late BackgroundNewFiles service;
 
   setUp(() {
     history = History();
     local = Folders();
     remote = Remote();
-    service = BackgroundNewUploads(
+    service = BackgroundNewFiles(
       local: local,
       history: history,
       vault: MemoryVault(),
@@ -97,7 +96,7 @@ void main() {
     history.pending = true;
     await expectLater(
       service.run(pair: pair, permitted: () => true),
-      throwsA(isA<PendingDownloadsExist>()),
+      throwsA(isA<BackgroundIncomplete>()),
     );
     expect(remote.createRequests, 0);
     expect(history.entries, isEmpty);
@@ -144,7 +143,7 @@ void main() {
       guard: guard,
       authorization: TestAuthorization()..account = TestAccount('account'),
       execute: (pair, account, permitted, scoped) async {
-        final batch = BackgroundNewUploads(
+        final batch = BackgroundNewFiles(
           local: local,
           history: history,
           vault: MemoryVault(),
@@ -185,7 +184,7 @@ void main() {
       guard: guard,
       authorization: TestAuthorization()..account = TestAccount('account'),
       execute: (pair, account, permitted, scoped) async {
-        await BackgroundNewUploads(
+        await BackgroundNewFiles(
           local: local,
           history: history,
           vault: MemoryVault(),
