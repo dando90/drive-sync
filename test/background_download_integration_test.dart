@@ -11,18 +11,36 @@ import 'package:drivesync/platform/android_foreground_guard.dart';
 import 'package:drivesync/platform/android_tree_scanner.dart';
 import 'package:drivesync/platform/sqlite_download_journal.dart';
 import 'package:drivesync/platform/sqlite_sync_history.dart';
-import 'package:drivesync/sync/background_sync_runner.dart';
+import 'package:drivesync/ports/local_folders.dart';
 import 'package:drivesync/sync/run_guard.dart';
 import 'package:drivesync/sync/sync_planner.dart';
+import 'package:drivesync/sync/storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'background_new_files_download_test.dart' show EmptyFolders;
 import 'new_file_upload_service_test.dart' show TestAuth;
 import 'new_file_upload_test.dart' show MemoryVault, digest;
+
+class DynamicFolders extends Fake implements LocalFolders {
+  DynamicFolders(this.size);
+  final int Function() size;
+  @override
+  Future<LocalSnapshot> scan(String treeUri) async => LocalSnapshot(
+    files: [
+      if (size() == 3)
+        StoredFile(
+          path: 'file.txt',
+          version: FileVersion(
+            fingerprint: digest,
+            modifiedAt: DateTime.fromMillisecondsSinceEpoch(123, isUtc: true),
+          ),
+        ),
+    ],
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,6 +79,7 @@ void main() {
         );
         var fileSize = -1;
         var creates = 0;
+        var failAppend = lostResponse;
         messenger.setMockMethodCallHandler(
           guardChannel,
           (call) async => call.method == 'acquire' ? 'token' : true,
@@ -99,7 +118,10 @@ void main() {
               };
             case 'experimentalJournalAppend':
               fileSize = 3;
-              if (lostResponse) throw PlatformException(code: 'response_lost');
+              if (failAppend) {
+                failAppend = false;
+                throw PlatformException(code: 'response_lost');
+              }
               return 3;
           }
           throw StateError('unexpected method');
@@ -161,7 +183,7 @@ void main() {
           targetInspector: AndroidDownloadTargetInspector(channel: folders),
         );
         final operation = BackgroundNewFiles(
-          local: EmptyFolders(),
+          local: DynamicFolders(() => fileSize),
           history: history,
           vault: MemoryVault(),
           guard: scoped,
@@ -189,11 +211,22 @@ void main() {
               ).load('pair', 'file.txt'))!.phase,
               'created',
             );
-            await expectLater(
-              operation.run(pair: pair, permitted: () => true),
-              throwsA(isA<BackgroundIncomplete>()),
-            );
             expect((await history.load('pair')), isEmpty);
+            final resumed = await operation.run(
+              pair: pair,
+              permitted: () => true,
+            );
+            expect(resumed.downloaded, 1);
+            expect(
+              (await history.load('pair'))['file.txt']!.local!.fingerprint,
+              digest,
+            );
+            expect(
+              await SqliteDownloadJournal(
+                history.database,
+              ).load('pair', 'file.txt'),
+              isNull,
+            );
           } else {
             final outcome = await operation.run(
               pair: pair,

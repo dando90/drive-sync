@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drivesync/config/sync_settings.dart';
 import 'package:drivesync/drive/background_new_files.dart';
 import 'package:drivesync/ports/drive_auth.dart';
+import 'package:drivesync/ports/download_recovery.dart';
 import 'package:drivesync/ports/experimental_download.dart';
 import 'package:drivesync/ports/local_folders.dart';
 import 'package:drivesync/sync/background_sync_runner.dart';
@@ -21,6 +22,20 @@ class EmptyFolders extends Fake implements LocalFolders {
   @override
   Future<LocalSnapshot> scan(String treeUri) async =>
       const LocalSnapshot(files: []);
+}
+
+class UncertainHistory extends History {
+  @override
+  Future<List<PendingDownload>> pendingDownloads(String pairId) async => [
+    const PendingDownload(path: 'remote.txt', phase: 'creating'),
+  ];
+}
+
+class PendingHistory extends History {
+  @override
+  Future<List<PendingDownload>> pendingDownloads(String pairId) async => [
+    const PendingDownload(path: 'remote.txt', phase: 'created'),
+  ];
 }
 
 class FakeDownloader extends Fake implements ExperimentalDownload {
@@ -162,6 +177,48 @@ void main() {
       );
       expect(downloader.paths, isEmpty);
       expect(history.entries, isEmpty);
+    },
+  );
+  test('uncertain creation is never automatically repeated', () async {
+    history = UncertainHistory();
+    await expectLater(
+      operation(
+        download: downloader,
+      ).run(pair: pair(SyncDirection.bidirectional), permitted: () => true),
+      throwsA(isA<BackgroundIncomplete>()),
+    );
+    expect(downloader.paths, isEmpty);
+  });
+  test(
+    'pending download is not resumed without consent, in upload-only mode, or alongside an unresolved upload',
+    () async {
+      history = PendingHistory();
+      await expectLater(
+        operation().run(
+          pair: pair(SyncDirection.bidirectional),
+          permitted: () => true,
+        ),
+        throwsA(isA<BackgroundIncomplete>()),
+      );
+      await expectLater(
+        operation(
+          download: downloader,
+        ).run(pair: pair(SyncDirection.localToCloud), permitted: () => true),
+        throwsA(isA<BackgroundIncomplete>()),
+      );
+      await history.prepareUpload(
+        pairId: 'pair',
+        path: 'old.txt',
+        identityHash: 'id',
+        sourceHash: 'source',
+      );
+      await expectLater(
+        operation(
+          download: downloader,
+        ).run(pair: pair(SyncDirection.bidirectional), permitted: () => true),
+        throwsA(isA<BackgroundIncomplete>()),
+      );
+      expect(downloader.paths, isEmpty);
     },
   );
 }

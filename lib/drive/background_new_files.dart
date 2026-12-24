@@ -68,10 +68,55 @@ class BackgroundNewFiles {
         .pendingDownloads(pair.id);
     final pendingDirectories = await (recovery as LocalDirectoryRecoveryStore)
         .pendingLocalDirectories(pair.id);
-    if (pendingDownloads.isNotEmpty || pendingDirectories.isNotEmpty) {
+    final preexistingUploads = await (recovery as UploadIntentStore)
+        .pendingUploadPaths(pair.id);
+    if (!permitted()) throw StateError('Rete non consentita');
+    var recovered = 0;
+    if (pendingDirectories.isNotEmpty ||
+        pendingDownloads.length > 1 ||
+        (pendingDownloads.isNotEmpty &&
+            (experimentalDownload == null ||
+                pair.direction == SyncDirection.localToCloud ||
+                preexistingUploads.isNotEmpty ||
+                !{
+                  'prepared',
+                  'created',
+                  'publishing',
+                  'published',
+                }.contains(pendingDownloads.single.phase)))) {
       throw BackgroundIncomplete(
-        remaining: pendingDownloads.length + pendingDirectories.length,
+        remaining:
+            pendingDownloads.length +
+            pendingDirectories.length +
+            preexistingUploads.length,
       );
+    }
+    if (pendingDownloads.isNotEmpty) {
+      try {
+        await experimentalDownload!.run(
+          pair: pair,
+          path: pendingDownloads.single.path,
+          preview: null,
+          auth: auth,
+          client: client,
+          permitted: permitted,
+        );
+      } catch (_) {
+        if (!permitted()) rethrow;
+        // An ambiguous or changed source needs inspection, not repeated writes.
+        throw const BackgroundIncomplete(remaining: 1);
+      }
+      if (!permitted()) throw StateError('Rete non consentita');
+      final stillPending = await (recovery as DownloadRecoveryStore)
+          .pendingDownloads(pair.id);
+      final newDirectories = await (recovery as LocalDirectoryRecoveryStore)
+          .pendingLocalDirectories(pair.id);
+      if (stillPending.isNotEmpty || newDirectories.isNotEmpty) {
+        throw BackgroundIncomplete(
+          remaining: stillPending.length + newDirectories.length,
+        );
+      }
+      recovered++;
     }
     if (!permitted()) throw StateError('Rete non consentita');
     final result = await DrivePreviewService(
@@ -148,7 +193,7 @@ class BackgroundNewFiles {
     }
     final outcome = BackgroundNewFilesResult(
       uploaded: completed,
-      downloaded: downloaded,
+      downloaded: recovered + downloaded,
       remaining:
           remaining +
           uploads.length -
