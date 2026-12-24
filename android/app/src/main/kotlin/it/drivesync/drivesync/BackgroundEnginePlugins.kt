@@ -7,6 +7,7 @@ object BackgroundEnginePlugins {
     fun register(engine: FlutterEngine) {
         engine.plugins.add(AndroidRuntimePlugin())
         engine.plugins.add(HeadlessSafReadPlugin())
+        engine.plugins.add(HeadlessSafJournalPlugin())
         engine.plugins.add(SilentGoogleAuthorizationPlugin())
     }
 }

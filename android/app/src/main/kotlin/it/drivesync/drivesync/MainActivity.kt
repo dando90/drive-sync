@@ -37,85 +37,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         val safRead = SafReadChannelHandler(contentResolver, scannerExecutor)
+        val safJournal = SafJournalChannelHandler(applicationContext, scannerExecutor)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 if (safRead.handle(call, result)) {
                     // Handled by the shared foreground/headless read bridge.
-                } else if (call.method == "privateJournalDownloadDirectory") {
-                    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                        result.success(File(filesDir, "download-staging").absolutePath)
-                    } else {
-                        result.notImplemented()
-                    }
+                } else if (safJournal.handle(call, result)) {
+                    // Shared journal and target inspection bridge.
                 } else if (call.method == "privateDownloadDirectory") {
                     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         result.success(File(cacheDir, "download-probe").absolutePath)
                     } else {
                         result.notImplemented()
-                    }
-                } else if (call.method == "experimentalJournalDirectoryCreate") {
-                    val token = call.argument<String>("token")
-                    val pairId = call.argument<String>("pairId")
-                    val path = call.argument<String>("path")
-                    val operationId = call.argument<String>("operationId")
-                    if (token.isNullOrEmpty() || pairId.isNullOrEmpty() || path.isNullOrEmpty() || operationId.isNullOrEmpty()) {
-                        result.error("invalid_argument", "Operazione non valida", null)
-                    } else scannerExecutor.execute {
-                        try {
-                            val created = SafJournalDirectoryCreate(this).create(token, pairId, path, operationId)
-                            runOnUiThread { result.success(created) }
-                        } catch (_: Exception) {
-                            runOnUiThread { result.error("directory_creation_uncertain", "Creazione non verificata", null) }
-                        }
-                    }
-                } else if (call.method == "experimentalJournalCreate") {
-                    val token = call.argument<String>("token")
-                    val pairId = call.argument<String>("pairId")
-                    val path = call.argument<String>("path")
-                    val operationId = call.argument<String>("operationId")
-                    val expectedSize = when (val value = call.argument<Any>("expectedSize")) {
-                        is Int -> value.toLong()
-                        is Long -> value
-                        else -> null
-                    }
-                    if (token.isNullOrEmpty() || pairId.isNullOrEmpty() || path.isNullOrEmpty() ||
-                        operationId.isNullOrEmpty() || expectedSize == null || expectedSize < 0) {
-                        result.error("invalid_argument", "Operazione non valida", null)
-                    } else scannerExecutor.execute {
-                        try {
-                            val created = SafJournalCreate(this).create(token, pairId, path, operationId, expectedSize)
-                            runOnUiThread { result.success(created) }
-                        } catch (_: Exception) {
-                            // Never expose raw provider errors or retry an uncertain creation.
-                            runOnUiThread { result.error("creation_uncertain", "Creazione non verificata", null) }
-                        }
-                    }
-                } else if (call.method == "experimentalJournalAppend") {
-                    val token = call.argument<String>("token")
-                    val pairId = call.argument<String>("pairId")
-                    val path = call.argument<String>("path")
-                    val operationId = call.argument<String>("operationId")
-                    val offset = when (val value = call.argument<Any>("offset")) {
-                        is Int -> value.toLong()
-                        is Long -> value
-                        else -> null
-                    }
-                    val expectedSize = when (val value = call.argument<Any>("expectedSize")) {
-                        is Int -> value.toLong()
-                        is Long -> value
-                        else -> null
-                    }
-                    if (token.isNullOrEmpty() || pairId.isNullOrEmpty() || path.isNullOrEmpty() ||
-                        operationId.isNullOrEmpty() || offset == null || expectedSize == null ||
-                        offset < 0 || expectedSize < offset) {
-                        result.error("invalid_argument", "Operazione non valida", null)
-                    } else scannerExecutor.execute {
-                        try {
-                            val next = SafJournalAppend(this).append(token, pairId, path, operationId, offset, expectedSize)
-                            runOnUiThread { result.success(next) }
-                        } catch (_: Exception) {
-                            runOnUiThread { result.error("append_unavailable", "Scrittura non verificata", null) }
-                        }
                     }
                 } else if (call.method == "probeDisposableAppend") {
                     val rawUri = call.argument<String>("treeUri")
@@ -178,21 +111,6 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
                         } catch (e: Exception) {
                             runOnUiThread { result.error("local_creation_uncertain", "Creazione locale non verificata", null) }
-                        }
-                    }
-                } else if (call.method == "inspectDownloadTarget") {
-                    val rawUri = call.argument<String>("treeUri")
-                    val relativePath = call.argument<String>("path")
-                    if (rawUri.isNullOrEmpty() || relativePath.isNullOrEmpty()) {
-                        result.error("invalid_tree", "Cartella non valida", null)
-                    } else scannerExecutor.execute {
-                        try {
-                            val target = SafTargetResolver(contentResolver).inspect(Uri.parse(rawUri), relativePath)
-                            runOnUiThread { result.success(target) }
-                        } catch (e: SecurityException) {
-                            runOnUiThread { result.error("local_access_lost", "Accesso locale non disponibile", null) }
-                        } catch (e: Exception) {
-                            runOnUiThread { result.error("target_unavailable", "Destinazione non disponibile", null) }
                         }
                     }
                 } else if (call.method != "pickFolder") {
