@@ -15,7 +15,7 @@ import '../drive/drive_id_reservations.dart';
 import '../drive/drive_lookup.dart';
 import '../drive/drive_recovery_inspector.dart';
 import '../drive/drive_folder_path.dart';
-import '../drive/drive_folder_creator.dart';
+import '../drive/empty_directory_upload_service.dart';
 import '../drive/new_file_upload.dart';
 import '../drive/new_file_upload_service.dart';
 import '../drive/drive_preview_service.dart';
@@ -32,7 +32,6 @@ import 'upload_intent_store.dart';
 import 'local_error_message.dart';
 import 'recover_published_download.dart';
 import 'pending_download_guard.dart';
-import 'empty_directory_upload.dart';
 import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/sync_preview.dart';
@@ -1028,23 +1027,13 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
         widget.pair.networkPolicy,
       );
       _uploadClient = client;
-      final lookup = DriveLookup(
-        client: client,
-        headers: _signIn.headers,
-        networkPermitted: permitted,
-      );
-      final creator = DriveFolderCreator(
-        client: client,
-        headers: _signIn.headers,
-        lookup: lookup,
-        ids: DriveIdReservations(
-          client: client,
-          headers: _signIn.headers,
-          vault: _services.vault,
-        ),
+      final directoryUpload = EmptyDirectoryUploadService(
+        local: _services.local,
+        vault: _services.vault,
         guard: _mutationGuard,
+        client: client,
+        auth: _signIn,
       );
-      final resolver = DriveFolderPath(lookup);
       for (final path in paths) {
         if (mounted) {
           setState(
@@ -1052,25 +1041,10 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                 'Creazione cartella ${completed + 1} di ${paths.length}: $path',
           );
         }
-        await const EmptyDirectoryUpload().run(
+        await directoryUpload.run(
+          pair: widget.pair,
           path: path,
           permitted: permitted,
-          scan: () => _services.local.scan(widget.pair.localTreeUri),
-          create: (folderPath) async {
-            await resolver.ensureVerified(
-              rootId: widget.pair.driveFolderId,
-              relativePath: folderPath,
-              networkPermitted: permitted,
-              ensureFolder: (parent, name) => creator.ensureFolder(
-                pairId: widget.pair.id,
-                expectedAccountId: account,
-                currentAccountId: _signIn.accountId ?? '',
-                parentId: parent,
-                name: name,
-                networkPermitted: permitted,
-              ),
-            );
-          },
         );
         completed++;
         await _saveManualRun(
