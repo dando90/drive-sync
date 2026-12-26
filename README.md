@@ -8,15 +8,17 @@ DriveSync è un prototipo Flutter per sincronizzare cartelle tra Android e Googl
 
 - Selezione di cartelle locali Android e cartelle Google Drive, con più coppie configurabili.
 - Anteprima delle operazioni e preferenze di rete generali o per coppia.
-- Caricamento manuale sperimentale dei file nuovi, uno alla volta o in sequenza, anche nelle sottocartelle. Le prove iniziali sul Pixel hanno avuto esito positivo; resta da indagare un errore intermittente segnalato durante un ulteriore caricamento.
-- Creazione manuale sperimentale su Drive delle cartelle locali vuote rilevate nell'anteprima; la prova raggruppata sul Pixel è stata riferita come positiva.
-- Riconoscimento manuale sperimentale dei file già identici nelle due cartelle: salva le corrispondenze senza modificare i file. Verificato con test simulati, non ancora sul Pixel.
+- Caricamento manuale sperimentale dei file nuovi su Drive, singolarmente o in sequenza, anche nelle sottocartelle. Le prove sul Pixel sono riuscite; resta da chiarire un errore intermittente segnalato in una prova precedente.
+- Nelle build debug, download sperimentale dei nuovi file e creazione delle cartelle necessarie sul telefono, anche in sequenza. Una prova raggruppata sul Pixel ha trasferito file in entrambe le direzioni, creato cartelle vuote e mostrato un'anteprima successiva senza operazioni.
+- Creazione manuale sperimentale su Drive delle cartelle locali vuote rilevate nell'anteprima; una prova raggruppata sul Pixel è stata riferita come positiva.
+- Riconoscimento manuale sperimentale dei file già identici nelle due cartelle: salva le corrispondenze senza modificare i file. L'utente ha riferito il riconoscimento di un file identico sul Pixel.
+- Nelle build debug, prove in background avviate esplicitamente per i nuovi file e, con consenso separato, per creare su Drive le cartelle locali vuote. Nell'ultima prova sul Pixel i file sono stati trasferiti, la cartella vuota è stata creata e l'anteprima successiva non mostrava altre operazioni.
 
 L'accesso a Drive richiede il consenso dell'utente allo scope completo `drive`, classificato da Google come limitato. La configurazione OAuth personale è descritta nella [guida Google Cloud](docs/GOOGLE_CLOUD_SETUP.md).
 
 ## Cosa manca
 
-Le build Android di debug includono prove sperimentali di download di nuovi file e creazione di cartelle vuote da Drive, da usare solo con cartelle dedicate ai test. Una prova con un file su Pixel e Drive è riuscita; il download in sequenza e la creazione delle cartelle sono stati aggiunti successivamente e richiedono prove sul dispositivo, così come ripresa e concorrenza. Aggiornamento ed eliminazione dei file, sincronizzazione bidirezionale completa e attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
+Le prove in background non sono ancora una sincronizzazione periodica e la creazione sul telefono delle cartelle vuote presenti solo su Drive non è inclusa nel job. La ripresa dei download dopo interruzioni e le modifiche concorrenti richiedono ulteriori verifiche sul dispositivo. Aggiornamento ed eliminazione dei file, sincronizzazione bidirezionale completa e attività periodiche in background non sono ancora disponibili. La scelta «Bidirezionale» nell'app non abilita ancora una sincronizzazione completa in entrambe le direzioni. Le funzioni progettate e i porting futuri sono descritti nella [roadmap](ROADMAP.md).
 
 ## Provare il progetto
 
