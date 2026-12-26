@@ -72,6 +72,14 @@ class BackgroundNewFiles {
         .pendingUploadPaths(pair.id);
     if (!permitted()) throw StateError('Rete non consentita');
     var recovered = 0;
+    void report(int completed, int total) {
+      try {
+        onProgress?.call(completed, total);
+      } catch (_) {
+        // Progress is informational and never determines transfer safety.
+      }
+    }
+
     if (pendingDirectories.isNotEmpty ||
         pendingDownloads.length > 1 ||
         (pendingDownloads.isNotEmpty &&
@@ -117,6 +125,7 @@ class BackgroundNewFiles {
         );
       }
       recovered++;
+      report(recovered, recovered);
     }
     if (!permitted()) throw StateError('Rete non consentita');
     final result = await DrivePreviewService(
@@ -155,22 +164,19 @@ class BackgroundNewFiles {
     var completed = 0;
     var downloaded = 0;
     var cleanupPending = false;
-    void report() {
-      try {
-        onProgress?.call(completed, uploads.length);
-      } catch (_) {
-        // Progress is informational and never determines transfer safety.
-      }
-    }
+    final total =
+        recovered +
+        uploads.length +
+        (experimentalDownload == null ? 0 : downloads.length);
 
-    report();
+    report(recovered, total);
     for (final item in uploads) {
       if (!permitted()) throw StateError('Rete non consentita');
       cleanupPending =
           await upload.upload(pair: pair, item: item, permitted: permitted) ||
           cleanupPending;
       completed++;
-      report();
+      report(recovered + completed + downloaded, total);
       // Reconciliation is required before starting another mutation.
       if (cleanupPending) break;
     }
@@ -189,6 +195,7 @@ class BackgroundNewFiles {
           permitted: permitted,
         );
         downloaded++;
+        report(recovered + completed + downloaded, total);
       }
     }
     final outcome = BackgroundNewFilesResult(

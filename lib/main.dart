@@ -56,7 +56,7 @@ String directionLabel(SyncDirection direction) => switch (direction) {
 String backgroundRunLabel(BackgroundRunSummary summary) {
   final status = summary.status;
   final count = summary.totalUploads != null && summary.totalUploads! > 0
-      ? ' Ultimo conteggio salvato: ${summary.completedUploads}/${summary.totalUploads} file caricati.'
+      ? ' Ultimo conteggio salvato: ${summary.completedUploads}/${summary.totalUploads} file ${summary.countsTransfers ? 'trasferiti' : 'caricati'}.'
       : '';
   if (status == null) {
     return 'Ultimo controllo in background: esito non ancora disponibile.$count';

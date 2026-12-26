@@ -40,6 +40,7 @@ void main() {
     expect(values.last.status, BackgroundRunStatus.completed);
     expect(values.last.completedUploads, 3);
     expect(values.last.totalUploads, 3);
+    expect(values.last.countsTransfers, isTrue);
   });
 
   test('status storage failure does not break the run recorder', () async {
@@ -62,6 +63,22 @@ void main() {
     );
     expect(label, contains('esito non ancora disponibile'));
     expect(label, contains('Ultimo conteggio salvato: 1/3 file'));
+    expect(label, contains('file caricati'));
+    final transfers = BackgroundRunSummary.fromJson({
+      'version': 1,
+      'started': 0,
+      'completedUploads': 1,
+      'totalUploads': 3,
+      'countsTransfers': true,
+    });
+    expect(backgroundRunLabel(transfers), contains('1/3 file trasferiti'));
+    final legacy = BackgroundRunSummary.fromJson({
+      'version': 1,
+      'started': 0,
+      'completedUploads': 1,
+      'totalUploads': 3,
+    });
+    expect(backgroundRunLabel(legacy), contains('1/3 file caricati'));
   });
 
   test('persists sanitized status per pair and removes it', () async {

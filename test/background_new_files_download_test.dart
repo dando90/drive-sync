@@ -14,9 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'background_new_uploads_test.dart' show History;
+import 'background_new_uploads_test.dart' show Folders, History;
 import 'new_file_upload_service_test.dart' show TestAuth;
-import 'new_file_upload_test.dart' show MemoryGuard, MemoryVault;
+import 'new_file_upload_test.dart' show MemoryGuard, MemoryVault, Remote;
 
 class EmptyFolders extends Fake implements LocalFolders {
   @override
@@ -132,12 +132,16 @@ void main() {
         ),
       );
       expect(downloader.paths, isEmpty);
-      final result = await operation(
-        download: downloader,
-      ).run(pair: pair(SyncDirection.bidirectional), permitted: () => true);
+      final events = <(int, int)>[];
+      final result = await operation(download: downloader).run(
+        pair: pair(SyncDirection.bidirectional),
+        permitted: () => true,
+        onProgress: (completed, total) => events.add((completed, total)),
+      );
       expect(result.downloaded, 1);
       expect(result.remaining, 0);
       expect(downloader.paths, ['remote.txt']);
+      expect(events, [(0, 1), (1, 1)]);
     },
   );
 
@@ -149,15 +153,71 @@ void main() {
     expect(downloader.paths, isEmpty);
   });
 
+  test('progress counts uploads and downloads in one batch', () async {
+    final remote = Remote();
+    final combinedClient = MockClient((request) async {
+      if (request.method == 'GET' &&
+          request.url.path == '/drive/v3/files' &&
+          !(request.url.queryParameters['q'] ?? '').contains('name =')) {
+        return http.Response(
+          jsonEncode({
+            'files': [
+              {
+                'id': 'remote-id',
+                'name': 'remote.txt',
+                'mimeType': 'text/plain',
+                'size': '3',
+                'modifiedTime': '2025-01-01T00:00:00Z',
+                'sha256Checksum': 'a' * 64,
+              },
+              if (remote.uploaded)
+                {'id': 'file-id', 'name': 'file.txt', 'mimeType': 'text/plain'},
+            ],
+          }),
+          200,
+        );
+      }
+      final copy = http.Request(request.method, request.url)
+        ..headers.addAll(request.headers)
+        ..bodyBytes = request.bodyBytes;
+      return http.Response.fromStream(await remote.client.send(copy));
+    });
+    addTearDown(combinedClient.close);
+    addTearDown(remote.client.close);
+    final events = <(int, int)>[];
+    final result =
+        await BackgroundNewFiles(
+          local: Folders(),
+          history: history,
+          vault: MemoryVault(),
+          guard: MemoryGuard(),
+          openRecoveryHistory: () async => history,
+          client: combinedClient,
+          auth: TestAuth(),
+          experimentalDownload: downloader,
+        ).run(
+          pair: pair(SyncDirection.bidirectional),
+          permitted: () => true,
+          onProgress: (completed, total) => events.add((completed, total)),
+        );
+    expect(result.uploaded, 1);
+    expect(result.downloaded, 1);
+    expect(events, [(0, 2), (1, 2), (2, 2)]);
+  });
+
   test('a download failure propagates without recording a baseline', () async {
     downloader.fail = true;
+    final events = <(int, int)>[];
     await expectLater(
-      operation(
-        download: downloader,
-      ).run(pair: pair(SyncDirection.cloudToLocal), permitted: () => true),
+      operation(download: downloader).run(
+        pair: pair(SyncDirection.cloudToLocal),
+        permitted: () => true,
+        onProgress: (completed, total) => events.add((completed, total)),
+      ),
       throwsStateError,
     );
     expect(history.entries, isEmpty);
+    expect(events, [(0, 1)]);
   });
 
   test(

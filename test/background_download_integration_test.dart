@@ -212,11 +212,15 @@ void main() {
               'created',
             );
             expect((await history.load('pair')), isEmpty);
+            final progress = <(int, int)>[];
             final resumed = await operation.run(
               pair: pair,
               permitted: () => true,
+              onProgress: (completed, total) =>
+                  progress.add((completed, total)),
             );
             expect(resumed.downloaded, 1);
+            expect(progress, [(1, 1), (1, 1)]);
             expect(
               (await history.load('pair'))['file.txt']!.local!.fingerprint,
               digest,

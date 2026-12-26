@@ -14,12 +14,16 @@ class BackgroundRunSummary {
     this.status,
     this.completedUploads,
     this.totalUploads,
+    this.countsTransfers = false,
   });
   final DateTime startedAt;
   final DateTime? finishedAt;
   final BackgroundRunStatus? status;
   final int? completedUploads;
   final int? totalUploads;
+
+  /// Older records count uploads only; new records count transfers both ways.
+  final bool countsTransfers;
 
   Map<String, Object?> toJson() {
     if ((finishedAt == null) != (status == null)) {
@@ -39,6 +43,7 @@ class BackgroundRunSummary {
       'status': status?.name,
       'completedUploads': completedUploads,
       'totalUploads': totalUploads,
+      'countsTransfers': countsTransfers,
     };
   }
 
@@ -50,6 +55,9 @@ class BackgroundRunSummary {
         (data['completedUploads'] != null &&
             data['completedUploads'] is! int) ||
         (data['totalUploads'] != null && data['totalUploads'] is! int)) {
+      throw const FormatException('Esito non valido');
+    }
+    if (data['countsTransfers'] != null && data['countsTransfers'] is! bool) {
       throw const FormatException('Esito non valido');
     }
     try {
@@ -69,6 +77,7 @@ class BackgroundRunSummary {
             : BackgroundRunStatus.values.byName(data['status'] as String),
         completedUploads: data['completedUploads'] as int?,
         totalUploads: data['totalUploads'] as int?,
+        countsTransfers: data['countsTransfers'] as bool? ?? false,
       );
       result.toJson();
       return result;

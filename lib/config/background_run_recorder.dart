@@ -29,6 +29,7 @@ class BackgroundRunRecorder {
         startedAt: startedAt,
         completedUploads: completed,
         totalUploads: total,
+        countsTransfers: true,
       ),
     );
   }
@@ -42,6 +43,7 @@ class BackgroundRunRecorder {
         status: status,
         completedUploads: _completed,
         totalUploads: _total,
+        countsTransfers: true,
       ),
     );
   }
