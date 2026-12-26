@@ -25,13 +25,14 @@ import 'sqlite_sync_history.dart';
 class AndroidBackgroundWorker {
   AndroidBackgroundWorker({
     MethodChannel? channel,
-    Future<BackgroundRunStatus> Function(String, Future<void>, bool)? run,
+    Future<BackgroundRunStatus> Function(String, Future<void>, bool, bool)? run,
   }) : _channel =
            channel ?? const MethodChannel('it.drivesync/background_worker'),
        _run = run ?? _runRecorded;
 
   final MethodChannel _channel;
-  final Future<BackgroundRunStatus> Function(String, Future<void>, bool) _run;
+  final Future<BackgroundRunStatus> Function(String, Future<void>, bool, bool)
+  _run;
   Completer<void>? _stop;
 
   void register() => _channel.setMethodCallHandler(_handle);
@@ -47,18 +48,29 @@ class AndroidBackgroundWorker {
     if (call.method != 'run') throw MissingPluginException();
     final args = call.arguments;
     final id = args is Map ? args['pairId'] : args;
-    final includeDownloads = args is Map ? args['experimentalDownload'] : false;
+    final includeDownloads = args is Map
+        ? (args['experimentalDownload'] ?? false)
+        : false;
+    final includeEmptyDirectories = args is Map
+        ? (args['experimentalEmptyDirectories'] ?? false)
+        : false;
     if (id is! String ||
         id.isEmpty ||
         id.length > 128 ||
-        includeDownloads is! bool) {
+        includeDownloads is! bool ||
+        includeEmptyDirectories is! bool) {
       throw PlatformException(code: 'invalid_pair');
     }
     if (_stop != null) return BackgroundRunStatus.busy.name;
     final stop = Completer<void>();
     _stop = stop;
     try {
-      return (await _run(id, stop.future, includeDownloads)).name;
+      return (await _run(
+        id,
+        stop.future,
+        includeDownloads,
+        includeEmptyDirectories,
+      )).name;
     } catch (_) {
       return stop.isCompleted
           ? BackgroundRunStatus.interrupted.name
@@ -73,6 +85,7 @@ class AndroidBackgroundWorker {
     String pairId,
     Future<void> stop,
     bool includeDownloads,
+    bool includeEmptyDirectories,
   ) async {
     final repository = BackgroundRunRepository();
     final recorder = BackgroundRunRecorder(
@@ -87,6 +100,7 @@ class AndroidBackgroundWorker {
         stop,
         recorder.progress,
         includeDownloads,
+        includeEmptyDirectories,
       );
     } catch (_) {
       result = BackgroundRunStatus.failed;
@@ -100,6 +114,7 @@ class AndroidBackgroundWorker {
     Future<void> stop,
     void Function(int completed, int total) onProgress,
     bool includeDownloads,
+    bool includeEmptyDirectories,
   ) async {
     var stopped = false;
     stop.then((_) => stopped = true);
@@ -127,6 +142,7 @@ class AndroidBackgroundWorker {
         openHistory: SqliteSyncHistory.open,
         vault: vault,
         clientFactory: http.Client.new,
+        experimentalEmptyDirectories: kDebugMode && includeEmptyDirectories,
         experimentalDownloadForGuard: kDebugMode && includeDownloads
             ? (guard) => AndroidExperimentalDownload(
                 guard: guard,

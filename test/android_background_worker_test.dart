@@ -31,7 +31,7 @@ void main() {
         });
     final worker = AndroidBackgroundWorker(
       channel: channel,
-      run: (_, __, ___) async => BackgroundRunStatus.completed,
+      run: (_, __, ___, ____) async => BackgroundRunStatus.completed,
     );
     worker.register();
     await worker.announceReady();
@@ -44,9 +44,10 @@ void main() {
     final started = Completer<void>();
     AndroidBackgroundWorker(
       channel: channel,
-      run: (id, stop, includeDownloads) async {
+      run: (id, stop, includeDownloads, includeDirectories) async {
         expect(id, 'pair');
         expect(includeDownloads, isFalse);
+        expect(includeDirectories, isFalse);
         started.complete();
         await stop;
         return BackgroundRunStatus.interrupted;
@@ -62,7 +63,7 @@ void main() {
   test('rejects invalid pair IDs and sanitizes unexpected failures', () async {
     AndroidBackgroundWorker(
       channel: channel,
-      run: (_, __, ___) async {
+      run: (_, __, ___, ____) async {
         throw StateError('sensitive provider error');
       },
     ).register();
@@ -78,11 +79,11 @@ void main() {
   test(
     'download mode requires an explicit flag and rejects malformed requests',
     () async {
-      final seen = <bool>[];
+      final seen = <(bool, bool)>[];
       AndroidBackgroundWorker(
         channel: channel,
-        run: (_, __, enabled) async {
-          seen.add(enabled);
+        run: (_, __, enabled, directories) async {
+          seen.add((enabled, directories));
           return BackgroundRunStatus.completed;
         },
       ).register();
@@ -95,11 +96,32 @@ void main() {
         'completed',
       );
       expect(await invoke('run', 'pair'), 'completed');
+      expect(
+        await invoke('run', {
+          'pairId': 'pair',
+          'experimentalDownload': true,
+          'experimentalEmptyDirectories': true,
+        }),
+        'completed',
+      );
       await expectLater(
         invoke('run', {'pairId': 'pair', 'experimentalDownload': 'true'}),
         throwsA(isA<PlatformException>()),
       );
-      expect(seen, [true, false, false]);
+      await expectLater(
+        invoke('run', {
+          'pairId': 'pair',
+          'experimentalDownload': true,
+          'experimentalEmptyDirectories': 'true',
+        }),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(seen, [
+        (true, false),
+        (false, false),
+        (false, false),
+        (true, true),
+      ]);
     },
   );
 

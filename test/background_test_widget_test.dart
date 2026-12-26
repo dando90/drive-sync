@@ -79,6 +79,26 @@ void main() {
         'pairId': 'pair',
         'experimentalDownload': true,
       });
+      calls.clear();
+      await tester.ensureVisible(
+        find.text('Prova nuovi file e cartelle vuote in background'),
+      );
+      await tester.tap(
+        find.text('Prova nuovi file e cartelle vuote in background'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('create su Drive le cartelle vuote'),
+        findsOneWidget,
+      );
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Avvia prova'));
+      await tester.pumpAndSettle();
+      expect(calls.single.arguments, {
+        'pairId': 'pair',
+        'experimentalDownload': true,
+        'experimentalEmptyDirectories': true,
+      });
       debugDefaultTargetPlatformOverride = null;
     },
   );

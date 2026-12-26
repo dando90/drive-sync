@@ -1745,13 +1745,18 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
     }
   }
 
-  Future<void> _scheduleBackgroundTest({bool includeDownloads = false}) async {
+  Future<void> _scheduleBackgroundTest({
+    bool includeDownloads = false,
+    bool includeEmptyDirectories = false,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Prova in background'),
         content: Text(
-          includeDownloads
+          includeEmptyDirectories
+              ? 'Usa solo cartelle di prova e non modificarle con altre app. Android può avviare o ripetere la prova anche con schermo spento. Verranno trasferiti i nuovi file nelle direzioni consentite e create su Drive le cartelle vuote presenti sul telefono. Le cartelle vuote presenti solo su Drive, gli aggiornamenti e le eliminazioni non saranno eseguiti. Un download incompleto può essere visibile e richiedere recupero manuale. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.'
+              : includeDownloads
               ? 'Usa solo cartelle di prova e non modificarle con altre app. Android può avviare o ripetere la prova anche con schermo spento. Verranno trasferiti soltanto i nuovi file nelle direzioni consentite; un download incompleto può essere visibile e potrebbe richiedere una ripresa manuale. Aggiornamenti, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.'
               : 'Usa solo cartelle di prova. Android avvierà un controllo quando possibile, anche con schermo spento, e può riprovare dopo un’interruzione. Verranno caricati su Drive soltanto i file nuovi; download, modifiche, eliminazioni e cartelle vuote non saranno eseguiti. La prova rispetta la rete scelta e può richiedere un nuovo accesso Google.',
         ),
@@ -1772,6 +1777,7 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
       final scheduled = await AndroidDebugJobScheduler().schedule(
         widget.pair.id,
         experimentalDownload: includeDownloads,
+        experimentalEmptyDirectories: includeEmptyDirectories,
       );
       if (mounted) {
         setState(
@@ -1852,6 +1858,17 @@ class _SyncPreviewPageState extends State<SyncPreviewPage>
                       ? () => _scheduleBackgroundTest(includeDownloads: true)
                       : null,
                   child: const Text('Prova nuovi file in background'),
+                ),
+                TextButton(
+                  onPressed: !_busy && widget.pair.driveAccountId != null
+                      ? () => _scheduleBackgroundTest(
+                          includeDownloads: true,
+                          includeEmptyDirectories: true,
+                        )
+                      : null,
+                  child: const Text(
+                    'Prova nuovi file e cartelle vuote in background',
+                  ),
                 ),
                 TextButton(
                   onPressed: !_busy ? _cancelBackgroundTest : null,

@@ -27,6 +27,7 @@ object DebugJobScheduler {
                             else -> null
                         }
                         val includeDownloads = (args as? Map<*, *>)?.get("experimentalDownload") == true
+                        val includeEmptyDirectories = (args as? Map<*, *>)?.get("experimentalEmptyDirectories") == true
                         if (pairId.isNullOrEmpty() || pairId.length > 128) {
                             result.error("invalid_pair", "Coppia non valida", null)
                         } else if (scheduler.allPendingJobs.any { it.id == JOB_ID }) {
@@ -36,6 +37,7 @@ object DebugJobScheduler {
                             val extras = PersistableBundle().apply {
                                 putString("pairId", pairId)
                                 putBoolean("experimentalDownload", includeDownloads)
+                                putBoolean("experimentalEmptyDirectories", includeEmptyDirectories)
                             }
                             val job = JobInfo.Builder(JOB_ID, ComponentName(context, DriveSyncJobService::class.java))
                                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

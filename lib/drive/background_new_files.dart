@@ -12,6 +12,7 @@ import '../sync/storage.dart';
 import '../sync/sync_planner.dart';
 import '../sync/upload_intent_store.dart';
 import 'drive_preview_service.dart';
+import 'empty_directory_upload_service.dart';
 import 'new_file_upload_service.dart';
 
 /// A partial execution result, never evidence that a pair is fully synced.
@@ -42,6 +43,7 @@ class BackgroundNewFiles {
     required this.client,
     required this.auth,
     this.experimentalDownload,
+    this.experimentalEmptyDirectories = false,
   });
   final LocalFolders local;
   final HistoryStore history;
@@ -51,6 +53,7 @@ class BackgroundNewFiles {
   final http.Client client;
   final DriveAuth auth;
   final ExperimentalDownload? experimentalDownload;
+  final bool experimentalEmptyDirectories;
 
   Future<BackgroundNewFilesResult> run({
     required FolderPair pair,
@@ -139,7 +142,7 @@ class BackgroundNewFiles {
     final downloads = result.items
         .where((item) => item.newLocalFile != null)
         .toList();
-    final remaining =
+    var remaining =
         result.items
             .where(
               (item) =>
@@ -196,6 +199,22 @@ class BackgroundNewFiles {
         );
         downloaded++;
         report(recovered + completed + downloaded, total);
+      }
+    }
+    if (!cleanupPending &&
+        pendingUploads.isEmpty &&
+        experimentalEmptyDirectories) {
+      final directoryUpload = EmptyDirectoryUploadService(
+        local: local,
+        vault: vault,
+        guard: guard,
+        client: client,
+        auth: auth,
+      );
+      for (final path in result.localEmptyDirectories) {
+        if (!permitted()) throw StateError('Rete non consentita');
+        await directoryUpload.run(pair: pair, path: path, permitted: permitted);
+        remaining--;
       }
     }
     final outcome = BackgroundNewFilesResult(

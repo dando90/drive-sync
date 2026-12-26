@@ -26,6 +26,7 @@ class BackgroundDriveJob {
     required this.vault,
     required this.clientFactory,
     this.experimentalDownloadForGuard,
+    this.experimentalEmptyDirectories = false,
   });
   final Future<SyncSettings> Function() loadSettings;
   final NetworkGate gate;
@@ -37,6 +38,7 @@ class BackgroundDriveJob {
   final http.Client Function() clientFactory;
   final ExperimentalDownload Function(SyncRunGuard guard)?
   experimentalDownloadForGuard;
+  final bool experimentalEmptyDirectories;
 
   Future<BackgroundRunStatus> run(
     String pairId, {
@@ -109,6 +111,7 @@ class BackgroundDriveJob {
               client: client,
               auth: BackgroundDriveAuth(account),
               experimentalDownload: experimentalDownloadForGuard?.call(scoped),
+              experimentalEmptyDirectories: experimentalEmptyDirectories,
             ).run(pair: pair, permitted: permitted, onProgress: onProgress);
           } finally {
             client.close();

@@ -9,14 +9,20 @@ class AndroidDebugJobScheduler {
   Future<bool> schedule(
     String pairId, {
     bool experimentalDownload = false,
+    bool experimentalEmptyDirectories = false,
   }) async {
     if (pairId.isEmpty || pairId.length > 128) {
       throw const FormatException('Coppia non valida');
     }
     final result = await _channel.invokeMethod<bool>(
       'schedule',
-      experimentalDownload
-          ? {'pairId': pairId, 'experimentalDownload': true}
+      experimentalDownload || experimentalEmptyDirectories
+          ? {
+              'pairId': pairId,
+              if (experimentalDownload) 'experimentalDownload': true,
+              if (experimentalEmptyDirectories)
+                'experimentalEmptyDirectories': true,
+            }
           : pairId,
     );
     if (result == null) throw StateError('Pianificazione non disponibile');

@@ -60,4 +60,20 @@ void main() {
       'experimentalDownload': true,
     });
   });
+  test('directory diagnostic sends its own explicit opt-in flag', () async {
+    final scheduler = AndroidDebugJobScheduler(channel: channel);
+    expect(
+      await scheduler.schedule(
+        'pair',
+        experimentalDownload: true,
+        experimentalEmptyDirectories: true,
+      ),
+      isTrue,
+    );
+    expect(calls.single.arguments, {
+      'pairId': 'pair',
+      'experimentalDownload': true,
+      'experimentalEmptyDirectories': true,
+    });
+  });
 }
